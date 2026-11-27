@@ -10,7 +10,7 @@ COPY . .
 
 EXPOSE 5173
 
-CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+CMD ["sh", "-c", "LOCK_HASH=$(sha256sum package-lock.json | awk '{print $1}'); if [ \"$(cat node_modules/.lockhash 2>/dev/null)\" != \"$LOCK_HASH\" ]; then npm ci && echo \"$LOCK_HASH\" > node_modules/.lockhash; fi && exec npm run dev -- --host 0.0.0.0 --port 5173"]
 
 # Stage 2: Production static bundle build
 FROM dev AS build

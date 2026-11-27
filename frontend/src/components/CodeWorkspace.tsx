@@ -1,18 +1,27 @@
+import { cpp } from "@codemirror/lang-cpp";
+import { javascript } from "@codemirror/lang-javascript";
+import { python } from "@codemirror/lang-python";
+import { oneDark } from "@codemirror/theme-one-dark";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
+import CodeMirror from "@uiw/react-codemirror";
 import {
   forwardRef,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import type { ProblemDefinition } from "../types/problem";
+import type { CodeLanguage, ProblemDefinition } from "../types/problem";
 import type { TelemetryEventType, TelemetryPayload } from "../types/telemetry";
 import type { WorkspaceSnapshotHandle } from "./TelemetryCanvas";
 import type { ThemeMode } from "./WorkspaceHeader";
 
 interface CodeWorkspaceProps {
   problem: ProblemDefinition;
+  language: CodeLanguage;
+  onChangeLanguage: (lang: CodeLanguage) => void;
   theme: ThemeMode;
   onEmitEvent: (
     eventType: TelemetryEventType,
@@ -22,6 +31,97 @@ interface CodeWorkspaceProps {
 }
 
 const HESITATION_THRESHOLD_MS = 3_000;
+
+const LANGUAGE_META: Record<CodeLanguage, { label: string; filename: string }> = {
+  python: { label: "Python 3", filename: "solution.py" },
+  cpp: { label: "C++17", filename: "solution.cpp" },
+  javascript: { label: "JavaScript", filename: "solution.js" },
+  c: { label: "C99", filename: "solution.c" },
+};
+
+const EDITOR_BASE_THEME = EditorView.theme({
+  "&": {
+    height: "100%",
+    fontSize: "13.5px",
+    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace',
+  },
+  ".cm-scroller": {
+    overflow: "auto",
+    lineHeight: "1.65",
+    paddingTop: "8px",
+    paddingBottom: "12px",
+  },
+  ".cm-gutters": {
+    borderRight: "1px solid rgba(148, 163, 184, 0.14)",
+    paddingRight: "4px",
+  },
+  ".cm-activeLineGutter": {
+    fontWeight: "700",
+  },
+  ".cm-cursor": {
+    borderLeftColor: "#22c55e",
+    borderLeftWidth: "2px",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+});
+
+const EDITOR_DARK_OVERRIDES = EditorView.theme(
+  {
+    "&": {
+      backgroundColor: "#111827",
+      color: "#e5e7eb",
+    },
+    ".cm-gutters": {
+      backgroundColor: "#0f172a",
+      color: "#64748b",
+    },
+    ".cm-activeLine": {
+      backgroundColor: "rgba(34, 197, 94, 0.08)",
+    },
+    ".cm-activeLineGutter": {
+      backgroundColor: "rgba(34, 197, 94, 0.14)",
+      color: "#4ade80",
+    },
+    ".cm-selectionBackground, ::selection": {
+      backgroundColor: "rgba(34, 197, 94, 0.24) !important",
+    },
+  },
+  { dark: true }
+);
+
+const EDITOR_LIGHT_OVERRIDES = EditorView.theme({
+  "&": {
+    backgroundColor: "#fafafa",
+    color: "#171717",
+  },
+  ".cm-gutters": {
+    backgroundColor: "#f5f5f5",
+    color: "#737373",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "rgba(22, 163, 74, 0.06)",
+  },
+  ".cm-activeLineGutter": {
+    backgroundColor: "rgba(22, 163, 74, 0.12)",
+    color: "#15803d",
+  },
+  ".cm-selectionBackground, ::selection": {
+    backgroundColor: "rgba(22, 163, 74, 0.18) !important",
+  },
+});
+
+function getStarterForLanguage(problem: ProblemDefinition, lang: CodeLanguage): string {
+  const byLang = problem.starter_code_by_lang;
+  if (byLang && byLang[lang]) {
+    return byLang[lang] as string;
+  }
+  if (problem.starter_code) {
+    return problem.starter_code;
+  }
+  return `// ${problem.title}\n`;
+}
 
 function computeDiffSummary(prev: string, next: string): {
   lineNumber: number;
@@ -50,39 +150,41 @@ function computeDiffSummary(prev: string, next: string): {
   };
 }
 
-function renderCodeToJpegB64(code: string, theme: ThemeMode, title: string): string | null {
+function renderCodeToJpegB64(
+  code: string,
+  editorDark: boolean,
+  title: string,
+  filename: string
+): string | null {
   const canvas = document.createElement("canvas");
   canvas.width = 768;
   canvas.height = 460;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  const isDark = theme === "dark";
-  ctx.fillStyle = isDark ? "#0b1222" : "#ffffff";
+  ctx.fillStyle = editorDark ? "#111827" : "#fafafa";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Header strip
-  ctx.fillStyle = isDark ? "#151f32" : "#fafafa";
+  ctx.fillStyle = editorDark ? "#0f172a" : "#f0f0f0";
   ctx.fillRect(0, 0, canvas.width, 36);
-  ctx.strokeStyle = isDark ? "#1e293b" : "#e5e5e5";
+  ctx.strokeStyle = editorDark ? "#1e293b" : "#e5e5e5";
   ctx.beginPath();
   ctx.moveTo(0, 36);
   ctx.lineTo(canvas.width, 36);
   ctx.stroke();
 
-  ctx.fillStyle = isDark ? "#94a3b8" : "#525252";
-  ctx.font = "600 12px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillText(`swap.c — ${title}`, 16, 22);
+  ctx.fillStyle = editorDark ? "#4ade80" : "#15803d";
+  ctx.font = "700 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillText(`● ${filename} — ${title}`, 16, 22);
 
-  // Lines
   const lines = code.split("\n").slice(0, 18);
   ctx.font = "13.5px ui-monospace, SFMono-Regular, Menlo, monospace";
   lines.forEach((line, idx) => {
     const y = 64 + idx * 21;
-    ctx.fillStyle = isDark ? "#475569" : "#a3a3a3";
+    ctx.fillStyle = editorDark ? "#64748b" : "#a3a3a3";
     ctx.textAlign = "right";
     ctx.fillText(String(idx + 1), 36, y);
-    ctx.fillStyle = isDark ? "#e2e8f0" : "#171717";
+    ctx.fillStyle = editorDark ? "#e5e7eb" : "#171717";
     ctx.textAlign = "left";
     ctx.fillText(line.slice(0, 74), 48, y);
   });
@@ -93,25 +195,53 @@ function renderCodeToJpegB64(code: string, theme: ThemeMode, title: string): str
 }
 
 export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspaceProps>(
-  function CodeWorkspace({ problem, theme, onEmitEvent }, ref) {
-    const starter = problem.starter_code ?? "";
-    const [code, setCode] = useState<string>(starter);
+  function CodeWorkspace({ problem, language, onChangeLanguage, theme, onEmitEvent }, ref) {
+    const initialCode = getStarterForLanguage(problem, language);
+    const [code, setCode] = useState<string>(initialCode);
+    const [editorTheme, setEditorTheme] = useState<"dark" | "light">("dark");
+    const [cursorPos, setCursorPos] = useState<{ line: number; col: number }>({ line: 1, col: 1 });
     const [idleSeconds, setIdleSeconds] = useState<number>(0);
     const [lastDeleted, setLastDeleted] = useState<string | null>(null);
 
-    const codeRef = useRef<string>(starter);
-    const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-    const gutterRef = useRef<HTMLDivElement | null>(null);
-
+    const codeRef = useRef<string>(initialCode);
     const lastActivityMsRef = useRef<number>(0);
-    const firstEditMsRef = useRef<number>(0);
     const pauseLoggedRef = useRef<boolean>(false);
     const lastPauseDurationMsRef = useRef<number>(0);
     const lastSnapshotRef = useRef<string | null>(null);
 
+    const isEditorDark = theme === "dark" || editorTheme === "dark";
+
+    const filename =
+      problem.id === "cs-c-pointer-swap" && language === "c"
+        ? "swap.c"
+        : LANGUAGE_META[language].filename;
+
+    const availableLanguages: CodeLanguage[] = problem.starter_code_by_lang
+      ? (Object.keys(problem.starter_code_by_lang) as CodeLanguage[])
+      : ["python", "cpp", "javascript", "c"];
+
+    const extensions = useMemo(() => {
+      const langExt = (() => {
+        switch (language) {
+          case "python":
+            return python();
+          case "javascript":
+            return javascript();
+          case "cpp":
+          case "c":
+            return cpp();
+        }
+      })();
+      return [
+        langExt,
+        EDITOR_BASE_THEME,
+        isEditorDark ? EDITOR_DARK_OVERRIDES : EDITOR_LIGHT_OVERRIDES,
+      ];
+    }, [isEditorDark, language]);
+
     const captureSnapshotB64 = useCallback(() => {
-      return renderCodeToJpegB64(codeRef.current, theme, problem.title);
-    }, [problem.title, theme]);
+      return renderCodeToJpegB64(codeRef.current, isEditorDark, problem.title, filename);
+    }, [filename, isEditorDark, problem.title]);
 
     useImperativeHandle(
       ref,
@@ -121,19 +251,24 @@ export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspacePr
       [captureSnapshotB64]
     );
 
-    // Reset when problem changes
+    // Reset editor when problem or language changes
     useEffect(() => {
-      const nextStarter = problem.starter_code ?? "";
+      const nextStarter = getStarterForLanguage(problem, language);
       setCode(nextStarter);
       codeRef.current = nextStarter;
+      setCursorPos({ line: 1, col: 1 });
       setIdleSeconds(0);
       setLastDeleted(null);
       lastActivityMsRef.current = 0;
-      firstEditMsRef.current = 0;
       pauseLoggedRef.current = false;
       lastPauseDurationMsRef.current = 0;
-      lastSnapshotRef.current = renderCodeToJpegB64(nextStarter, theme, problem.title);
-    }, [problem.id, problem.starter_code, problem.title, theme]);
+      lastSnapshotRef.current = renderCodeToJpegB64(
+        nextStarter,
+        isEditorDark,
+        problem.title,
+        filename
+      );
+    }, [problem, language, filename, isEditorDark]);
 
     // Hesitation pause timer (>3000ms after >=1 edit)
     useEffect(() => {
@@ -156,96 +291,101 @@ export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspacePr
       return () => window.clearInterval(id);
     }, [onEmitEvent]);
 
-    const handleCodeChange = (nextValue: string) => {
-      const prevValue = codeRef.current;
-      const now = Date.now();
-      if (firstEditMsRef.current === 0) {
-        firstEditMsRef.current = now;
-      }
+    const handleCodeChange = useCallback(
+      (nextValue: string) => {
+        const prevValue = codeRef.current;
+        if (nextValue === prevValue) return;
 
-      const precedingPauseMs = Math.max(
-        lastPauseDurationMsRef.current,
-        lastActivityMsRef.current > 0 ? now - lastActivityMsRef.current : 0
-      );
-
-      const { lineNumber, deletedSnippet, deltaChars } = computeDiffSummary(prevValue, nextValue);
-      const snapshotBefore =
-        lastSnapshotRef.current ?? renderCodeToJpegB64(prevValue, theme, problem.title) ?? undefined;
-
-      setCode(nextValue);
-      codeRef.current = nextValue;
-
-      const snapshotAfter = renderCodeToJpegB64(nextValue, theme, problem.title) ?? undefined;
-      lastSnapshotRef.current = snapshotAfter ?? null;
-
-      if (deletedSnippet.length > 0 && deltaChars < 0) {
-        const cleanSnippet = deletedSnippet.replace(/\s+/g, " ").trim();
-        setLastDeleted(cleanSnippet || `${deletedSnippet.length} chars`);
-        onEmitEvent(
-          "code_delete",
-          {
-            deleted_snippet: deletedSnippet,
-            line_number: lineNumber,
-            preceding_pause_ms: precedingPauseMs,
-            code_before: prevValue,
-            code_after: nextValue,
-            snapshot_before_b64: snapshotBefore,
-            snapshot_after_b64: snapshotAfter,
-          },
-          { immediateFlush: true }
+        const now = Date.now();
+        const precedingPauseMs = Math.max(
+          lastPauseDurationMsRef.current,
+          lastActivityMsRef.current > 0 ? now - lastActivityMsRef.current : 0
         );
-      } else if (deltaChars !== 0) {
-        onEmitEvent("code_edit", {
-          line_number: lineNumber,
-          delta_chars: deltaChars,
-          code_snapshot: nextValue,
-          preceding_pause_ms: precedingPauseMs,
-        });
-      }
 
-      lastActivityMsRef.current = now;
-      pauseLoggedRef.current = false;
-      lastPauseDurationMsRef.current = 0;
-      setIdleSeconds(0);
-    };
+        const { lineNumber, deletedSnippet, deltaChars } = computeDiffSummary(prevValue, nextValue);
+        const snapshotBefore =
+          lastSnapshotRef.current ??
+          renderCodeToJpegB64(prevValue, isEditorDark, problem.title, filename) ??
+          undefined;
 
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Tab") {
-        e.preventDefault();
-        const el = e.currentTarget;
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        const updated = `${code.slice(0, start)}    ${code.slice(end)}`;
-        handleCodeChange(updated);
-        window.requestAnimationFrame(() => {
-          if (textareaRef.current) {
-            textareaRef.current.selectionStart = start + 4;
-            textareaRef.current.selectionEnd = start + 4;
-          }
-        });
-      }
-    };
+        setCode(nextValue);
+        codeRef.current = nextValue;
 
-    const handleScroll = () => {
-      if (textareaRef.current && gutterRef.current) {
-        gutterRef.current.scrollTop = textareaRef.current.scrollTop;
+        const snapshotAfter =
+          renderCodeToJpegB64(nextValue, isEditorDark, problem.title, filename) ?? undefined;
+        lastSnapshotRef.current = snapshotAfter ?? null;
+
+        if (deletedSnippet.length > 0 && deltaChars < 0) {
+          const cleanSnippet = deletedSnippet.replace(/\s+/g, " ").trim();
+          setLastDeleted(cleanSnippet || `${deletedSnippet.length} chars`);
+          onEmitEvent(
+            "code_delete",
+            {
+              deleted_snippet: deletedSnippet,
+              line_number: lineNumber,
+              preceding_pause_ms: precedingPauseMs,
+              code_before: prevValue,
+              code_after: nextValue,
+              snapshot_before_b64: snapshotBefore,
+              snapshot_after_b64: snapshotAfter,
+            },
+            { immediateFlush: true }
+          );
+        } else if (deltaChars !== 0) {
+          onEmitEvent("code_edit", {
+            line_number: lineNumber,
+            delta_chars: deltaChars,
+            code_snapshot: nextValue,
+            preceding_pause_ms: precedingPauseMs,
+          });
+        }
+
+        lastActivityMsRef.current = now;
+        pauseLoggedRef.current = false;
+        lastPauseDurationMsRef.current = 0;
+        setIdleSeconds(0);
+      },
+      [filename, isEditorDark, onEmitEvent, problem.title]
+    );
+
+    const handleViewUpdate = useCallback((update: ViewUpdate) => {
+      if (update.selectionSet || update.docChanged) {
+        const head = update.state.selection.main.head;
+        const lineObj = update.state.doc.lineAt(head);
+        setCursorPos({ line: lineObj.number, col: head - lineObj.from + 1 });
       }
-    };
+    }, []);
 
     const handleResetCode = () => {
-      handleCodeChange(problem.starter_code ?? "");
+      handleCodeChange(getStarterForLanguage(problem, language));
       setLastDeleted(null);
     };
 
-    const lineCount = Math.max(14, code.split("\n").length);
-
     return (
-      <div className="code-stage">
+      <div className={isEditorDark ? "code-stage ide-dark" : "code-stage ide-light"}>
         <div className="code-toolbar">
           <div className="code-toolbar-left">
-            <span className="code-filename">swap.c</span>
-            <span className="chip">C99 · UTF-8</span>
+            <span className="code-file-tab">
+              <span className="code-file-dot" aria-hidden="true" />
+              <span className="code-filename">{filename}</span>
+            </span>
+            <select
+              className="code-lang-select"
+              value={language}
+              onChange={(e) => onChangeLanguage(e.target.value as CodeLanguage)}
+              aria-label="Programming language"
+            >
+              {availableLanguages.map((lang) => (
+                <option key={lang} value={lang}>
+                  {LANGUAGE_META[lang]?.label ?? lang}
+                </option>
+              ))}
+            </select>
+            <span className="code-cursor-meta">
+              Ln {cursorPos.line}, Col {cursorPos.col}
+            </span>
           </div>
+
           <div className="code-toolbar-right">
             {idleSeconds >= 1.5 && (
               <span className={idleSeconds >= 3.0 ? "chip chip-amber" : "chip"}>
@@ -257,32 +397,44 @@ export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspacePr
                 deleted: {lastDeleted.slice(0, 18)}
               </span>
             )}
-            <button type="button" className="tool-btn" onClick={handleResetCode}>
-              ↺ Reset Code
+            {theme === "light" && (
+              <button
+                type="button"
+                className="code-action-btn"
+                onClick={() => setEditorTheme((t) => (t === "dark" ? "light" : "dark"))}
+                title="Toggle Code Editor dark/light surface"
+              >
+                {editorTheme === "dark" ? "☀ Light Editor" : "☾ Dark Editor"}
+              </button>
+            )}
+            <button type="button" className="code-action-btn" onClick={handleResetCode}>
+              ↺ Reset
             </button>
           </div>
         </div>
 
-        <div className="code-editor-shell">
-          <div className="code-gutter" ref={gutterRef} aria-hidden="true">
-            {Array.from({ length: lineCount }, (_, idx) => (
-              <div key={idx} className="code-gutter-num">
-                {idx + 1}
-              </div>
-            ))}
-          </div>
-          <textarea
-            ref={textareaRef}
-            className="code-textarea"
+        <div className="code-cm-wrapper">
+          <CodeMirror
             value={code}
-            onChange={(e) => handleCodeChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onScroll={handleScroll}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            aria-label="C source code editor"
+            height="100%"
+            theme={isEditorDark ? oneDark : "light"}
+            extensions={extensions}
+            onChange={handleCodeChange}
+            onUpdate={handleViewUpdate}
+            basicSetup={{
+              lineNumbers: true,
+              highlightActiveLineGutter: true,
+              highlightActiveLine: true,
+              foldGutter: true,
+              dropCursor: true,
+              allowMultipleSelections: true,
+              indentOnInput: true,
+              bracketMatching: true,
+              closeBrackets: true,
+              autocompletion: true,
+              highlightSelectionMatches: true,
+              tabSize: 4,
+            }}
           />
         </div>
       </div>
