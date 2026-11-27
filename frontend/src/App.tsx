@@ -446,7 +446,7 @@ export function App() {
                     href={activeProblem.external_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="chip hint-toggle-btn"
+                    className="prompt-link-btn"
                     title="Open problem statement on LeetCode"
                   >
                     LeetCode ↗
@@ -454,11 +454,11 @@ export function App() {
                 )}
                 <button
                   type="button"
-                  className="chip hint-toggle-btn"
+                  className="prompt-link-btn"
                   onClick={() => setShowDemoHint((v) => !v)}
                   aria-expanded={showDemoHint}
                 >
-                  💡 {showDemoHint ? "Hide Hint" : "Hint"}
+                  {showDemoHint ? "Hide hint" : "Hint"}
                 </button>
               </div>
             </div>
@@ -503,7 +503,7 @@ export function App() {
                 className={rightTab === "simulation" ? "tab-btn active" : "tab-btn"}
                 onClick={() => setRightTab("simulation")}
               >
-                ⚗️ Counter-Example Simulation
+                Simulation
               </button>
               <button
                 type="button"
@@ -512,7 +512,7 @@ export function App() {
                 className={rightTab === "reasoning" ? "tab-btn active" : "tab-btn"}
                 onClick={() => setRightTab("reasoning")}
               >
-                🔍 Inspect Code &amp; Reasoning
+                Reasoning
               </button>
             </div>
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { FRICTION_TRIGGER_THRESHOLD } from "../services/frictionDetector";
 import type {
   CodeDeletePayload,
@@ -114,56 +115,72 @@ export function FrictionTimeline({
   frictionReasons,
   cooldownRemainingSec,
 }: FrictionTimelineProps) {
+  const [expanded, setExpanded] = useState(false);
   const ordered = [...events].reverse();
   const isTriggered = frictionScore >= FRICTION_TRIGGER_THRESHOLD;
+  const latestSummary = ordered.length > 0 ? describeEvent(ordered[0]).summary : null;
 
   return (
-    <section className="ft-panel" aria-label="Cognitive Friction Timeline">
-      <div className="ft-head">
+    <section
+      className={expanded ? "ft-panel ft-expanded" : "ft-panel ft-collapsed"}
+      aria-label="Cognitive Friction Timeline"
+    >
+      <button
+        type="button"
+        className="ft-head ft-toggle"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        title="Expand or collapse cognitive friction telemetry log"
+      >
         <div className="ft-title">
           <span className="ft-dot" aria-hidden="true" />
-          <span>Cognitive Friction Timeline</span>
-          <span className="chip ft-count-chip">
-            {events.length} {events.length === 1 ? "event" : "events"} · 15s window
+          <span>Telemetry</span>
+          <span className="ft-inline-meta">
+            {events.length} {events.length === 1 ? "event" : "events"}
           </span>
+          {!expanded && latestSummary && (
+            <span className="ft-latest-preview">· {latestSummary}</span>
+          )}
         </div>
 
         <div className="ft-meter-wrap" title={frictionReasons.join(" | ") || "Rolling 15s friction score"}>
-          <span className="ft-meter-label">Friction: {frictionScore} / 100</span>
+          <span className="ft-meter-label">{frictionScore}/100</span>
           <div className="ft-meter-bar" role="progressbar" aria-valuenow={frictionScore} aria-valuemin={0} aria-valuemax={100}>
             <div className="ft-meter-fill" style={{ width: `${frictionScore}%` }} />
             <div className="ft-meter-thresh" title={`Auto-trigger threshold (${FRICTION_TRIGGER_THRESHOLD})`} />
           </div>
-          {isTriggered ? (
-            <span className="chip chip-coral ft-badge">TRIGGERED</span>
-          ) : cooldownRemainingSec > 0 ? (
-            <span className="chip chip-amber ft-badge">COOLDOWN {cooldownRemainingSec}s</span>
+          {isTriggered && <span className="chip chip-coral ft-badge">Triggered</span>}
+          {!isTriggered && cooldownRemainingSec > 0 && (
+            <span className="chip chip-amber ft-badge">{cooldownRemainingSec}s</span>
+          )}
+          <span className="ft-chevron" aria-hidden="true">
+            {expanded ? "▾" : "▴"}
+          </span>
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="ft-list">
+          {ordered.length === 0 ? (
+            <div className="ft-empty">
+              No events yet — pauses (&gt;3s) and erasures appear here automatically.
+            </div>
           ) : (
-            <span className="chip chip-green ft-badge">WATCHING</span>
+            ordered.map((evt) => {
+              const { rowClass, tagClass, summary } = describeEvent(evt);
+              return (
+                <div key={evt.event_id} className={rowClass}>
+                  <div className="ft-row-left">
+                    <span className={tagClass}>{evt.event_type}</span>
+                    <span className="ft-summary">{summary}</span>
+                  </div>
+                  <span className="ft-time">{formatRelativeTime(evt.timestamp_ms, sessionStartMs)}</span>
+                </div>
+              );
+            })
           )}
         </div>
-      </div>
-
-      <div className="ft-list">
-        {ordered.length === 0 ? (
-          <div className="ft-empty">
-            Draw vectors or edit code above to begin recording process-level telemetry. Pausing &gt;3s followed by erasing/deleting triggers automatic diagnosis.
-          </div>
-        ) : (
-          ordered.map((evt) => {
-            const { rowClass, tagClass, summary } = describeEvent(evt);
-            return (
-              <div key={evt.event_id} className={rowClass}>
-                <div className="ft-row-left">
-                  <span className={tagClass}>{evt.event_type}</span>
-                  <span className="ft-summary">{summary}</span>
-                </div>
-                <span className="ft-time">{formatRelativeTime(evt.timestamp_ms, sessionStartMs)}</span>
-              </div>
-            );
-          })
-        )}
-      </div>
+      )}
     </section>
   );
 }

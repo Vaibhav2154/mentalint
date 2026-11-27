@@ -289,7 +289,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
     const [colorIdx, setColorIdx] = useState<number>(0);
     const [strokeCount, setStrokeCount] = useState<number>(0);
     const [idleSeconds, setIdleSeconds] = useState<number>(0);
-    const [hasSnapshotBuffer, setHasSnapshotBuffer] = useState<boolean>(false);
 
     const strokesRef = useRef<StrokeObject[]>([]);
     const activeStrokeRef = useRef<StrokeObject | null>(null);
@@ -391,7 +390,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
       renderScene([]);
       const initialSnap = captureCompressedSnapshot();
       lastStableSnapshotRef.current = initialSnap;
-      setHasSnapshotBuffer(Boolean(initialSnap));
     }, [problem.id, renderScene, captureCompressedSnapshot]);
 
     // ResizeObserver for crisp responsive DPI scaling
@@ -490,7 +488,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
 
             const snapshotAfter = captureCompressedSnapshot() ?? undefined;
             lastStableSnapshotRef.current = snapshotAfter ?? null;
-            setHasSnapshotBuffer(Boolean(snapshotAfter));
 
             onEmitEvent(
               "stroke_erase",
@@ -575,7 +572,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
       // Update pre-erase snapshot ring buffer after every stable stroke
       const snap = captureCompressedSnapshot();
       lastStableSnapshotRef.current = snap;
-      setHasSnapshotBuffer(Boolean(snap));
 
       lastActivityMsRef.current = Date.now();
       pauseLoggedForCurrentIdleRef.current = false;
@@ -607,7 +603,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
 
       const snapshotAfter = captureCompressedSnapshot() ?? undefined;
       lastStableSnapshotRef.current = snapshotAfter ?? null;
-      setHasSnapshotBuffer(Boolean(snapshotAfter));
 
       onEmitEvent(
         "stroke_undo",
@@ -635,7 +630,6 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
       renderScene([]);
       const snap = captureCompressedSnapshot();
       lastStableSnapshotRef.current = snap;
-      setHasSnapshotBuffer(Boolean(snap));
       lastActivityMsRef.current = 0;
       pauseLoggedForCurrentIdleRef.current = false;
       lastPauseDurationMsRef.current = 0;
@@ -710,18 +704,13 @@ export const TelemetryCanvas = forwardRef<WorkspaceSnapshotHandle, TelemetryCanv
           onPointerCancel={handlePointerUp}
         />
 
-        <div className="canvas-hud">
-          {idleSeconds >= 1.5 && (
+        {idleSeconds >= 2.0 && (
+          <div className="canvas-hud">
             <span className={idleSeconds >= 3.0 ? "chip chip-amber" : "chip"}>
-              ⏱ {idleSeconds.toFixed(1)}s {idleSeconds >= 3.0 ? "pause detected" : "idle"}
+              {idleSeconds.toFixed(1)}s {idleSeconds >= 3.0 ? "pause" : "idle"}
             </span>
-          )}
-          {hasSnapshotBuffer && (
-            <span className="chip hud-buffer-chip">
-              {strokeCount} {strokeCount === 1 ? "stroke" : "strokes"} · buffer ready
-            </span>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     );
   }

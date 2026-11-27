@@ -107,26 +107,22 @@ export function SimSandbox({
       <div className="sim-state-wrap">
         <div className="sim-empty-card">
           <div className="sim-empty-icon" aria-hidden="true">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="2">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--green)" strokeWidth="2">
               <path d="M9 3h6M10 3v6.5L5.2 18.4A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-2.6L14 9.5V3" />
               <path d="M8.5 14h7" />
             </svg>
           </div>
-          <h3>Counter-Example Sandbox Ready</h3>
+          <h3>Counter-Example Sandbox</h3>
           <p>
-            Work through <strong>{problem.title}</strong> on the left. Mentalint observes hesitation pauses (&gt;3s) and erasures—optionally paired with Gemini Live voice or vision-only—and generates a tailored interactive experiment here.
+            Work through <strong>{problem.title}</strong> on the left. Pauses and erasures automatically generate an interactive counter-example here.
           </p>
           {errorMessage && (
             <div className="sim-error-inline" role="alert">
               {errorMessage}
             </div>
           )}
-          <div className="sim-empty-hint">
-            <span className="sim-hint-label">Try it now</span>
-            <span>{problem.demo_hint}</span>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={onRequestDebug}>
-            ✦ Synthesize Counter-Example Now
+          <button type="button" className="btn sim-cta-btn" onClick={onRequestDebug}>
+            Synthesize Counter-Example
           </button>
         </div>
       </div>
