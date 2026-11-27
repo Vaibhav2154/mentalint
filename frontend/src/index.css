@@ -49,7 +49,7 @@
 }
 
 [data-theme="dark"] {
-  --bg-neutral: #090d16;
+  --bg-neutral: #000000;
   --bg-neutral-soft: #0c1324;
   --bg-white: #0f172a;
   --bg-canvas: #0b1222;

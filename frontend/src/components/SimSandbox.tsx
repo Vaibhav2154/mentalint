@@ -7,7 +7,11 @@ interface SimSandboxProps {
   simulation: SimulationGenerateResponse | null;
   isSynthesizing: boolean;
   errorMessage: string | null;
+  tutorCaption: string | null;
+  isTutorSpeaking: boolean;
+  isLiveConnected: boolean;
   onRequestDebug: () => void;
+  onRuntimeError: (simId: string, errorMessage: string) => void;
 }
 
 const LOADING_STAGES = [
@@ -54,13 +58,23 @@ export function SimSandbox({
   simulation,
   isSynthesizing,
   errorMessage,
+  tutorCaption,
+  isTutorSpeaking,
+  isLiveConnected,
   onRequestDebug,
+  onRuntimeError,
 }: SimSandboxProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const reportedErrorSimIdsRef = useRef<Set<string>>(new Set());
+  const onRuntimeErrorRef = useRef(onRuntimeError);
   const [runtimeErrorState, setRuntimeErrorState] = useState<{
     simId: string;
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    onRuntimeErrorRef.current = onRuntimeError;
+  }, [onRuntimeError]);
 
   const currentSimId = simulation?.simulation_id ?? null;
 
@@ -72,10 +86,12 @@ export function SimSandbox({
       }
       const data = event.data as { type?: string; message?: string } | null;
       if (data && data.type === "MENTALINT_SIM_ERROR" && currentSimId) {
-        setRuntimeErrorState({
-          simId: currentSimId,
-          message: data.message || "Uncaught runtime exception inside simulation iframe.",
-        });
+        const errMsg = data.message || "Uncaught runtime exception inside simulation iframe.";
+        setRuntimeErrorState({ simId: currentSimId, message: errMsg });
+        if (!reportedErrorSimIdsRef.current.has(currentSimId)) {
+          reportedErrorSimIdsRef.current.add(currentSimId);
+          onRuntimeErrorRef.current(currentSimId, errMsg);
+        }
       }
     };
     window.addEventListener("message", handleMessage);
@@ -98,7 +114,7 @@ export function SimSandbox({
           </div>
           <h3>Counter-Example Sandbox Ready</h3>
           <p>
-            Work through <strong>{problem.title}</strong> on the left. Mentalint observes hesitation pauses (&gt;3s) and erasures in real time, then generates a tailored interactive experiment here to test your mental model.
+            Work through <strong>{problem.title}</strong> on the left. Mentalint observes hesitation pauses (&gt;3s) and erasures—optionally paired with Gemini Live voice or vision-only—and generates a tailored interactive experiment here.
           </p>
           {errorMessage && (
             <div className="sim-error-inline" role="alert">
@@ -151,7 +167,10 @@ export function SimSandbox({
       </div>
 
       <div className="sim-coach-strip">
-        <div className="sim-coach-wave" aria-hidden="true">
+        <div
+          className={isTutorSpeaking ? "sim-coach-wave speaking" : "sim-coach-wave"}
+          aria-hidden="true"
+        >
           <span style={{ height: "8px" }} />
           <span style={{ height: "16px" }} />
           <span style={{ height: "11px" }} />
@@ -159,8 +178,16 @@ export function SimSandbox({
           <span style={{ height: "9px" }} />
         </div>
         <div className="sim-coach-copy">
-          <div className="sim-coach-label">Interactive Exploration Focus</div>
-          <div className="sim-coach-text">{simulation.diagnosed_misconception}</div>
+          <div className="sim-coach-label">
+            {isLiveConnected
+              ? isTutorSpeaking
+                ? "Gemini Live Socratic Coach · Speaking"
+                : "Gemini Live Socratic Coach · Aoede"
+              : "Interactive Exploration Focus"}
+          </div>
+          <div className="sim-coach-text">
+            {tutorCaption ? `“${tutorCaption}”` : simulation.diagnosed_misconception}
+          </div>
         </div>
       </div>
     </div>

@@ -13,6 +13,7 @@ import {
   type ThemeMode,
 } from "./components/WorkspaceHeader";
 import { PROBLEMS, getProblemById } from "./data/problems";
+import { useGeminiLive, type LiveToolResult } from "./hooks/useGeminiLive";
 import { useTelemetryBuffer } from "./hooks/useTelemetryBuffer";
 import { fetchHealth, generateSimulation } from "./services/api";
 import { TriggerCooldownManager } from "./services/frictionDetector";
@@ -22,7 +23,7 @@ import type {
   SimulationGenerateResponse,
   TriggerSource,
 } from "./types/simulation";
-import type { TelemetryEvent } from "./types/telemetry";
+import type { TelemetryEvent, TelemetryEventType, TelemetryPayload } from "./types/telemetry";
 
 type RightTab = "simulation" | "reasoning";
 
@@ -49,6 +50,8 @@ export function App() {
 
   const [simulation, setSimulation] = useState<SimulationGenerateResponse | null>(null);
   const [lastTriggerSource, setLastTriggerSource] = useState<TriggerSource | null>(null);
+  const [lastLiveToolArgs, setLastLiveToolArgs] = useState<Record<string, unknown> | null>(null);
+  const [lastTranscriptForSim, setLastTranscriptForSim] = useState<string>("");
   const [isSynthesizing, setIsSynthesizing] = useState<boolean>(false);
   const [synthError, setSynthError] = useState<string | null>(null);
   const [cooldownRemainingSec, setCooldownRemainingSec] = useState<number>(0);
@@ -57,9 +60,19 @@ export function App() {
   const cooldownRef = useRef<TriggerCooldownManager>(new TriggerCooldownManager());
   const isSynthesizingRef = useRef<boolean>(false);
   const activeProblemIdRef = useRef<ProblemId>(problemId);
+  const recoveredSimCountRef = useRef<number>(0);
   const triggerSynthesisRef = useRef<
-    ((source: TriggerSource, recentOverride?: TelemetryEvent[]) => Promise<void>) | null
+    | ((
+        source: TriggerSource,
+        options?: {
+          recentOverride?: TelemetryEvent[];
+          liveToolArgs?: Record<string, unknown>;
+          transcriptExcerpt?: string;
+        }
+      ) => Promise<SimulationGenerateResponse | null>)
+    | null
   >(null);
+  const pushLiveSnapshotRef = useRef<(b64: string) => void>(() => {});
 
   const activeProblem = getProblemById(problemId);
 
@@ -106,18 +119,91 @@ export function App() {
   const handleHeuristicThreshold = useCallback((_score: number, latestEvents: TelemetryEvent[]) => {
     if (isSynthesizingRef.current) return;
     if (!cooldownRef.current.canAutoTrigger()) return;
-    void triggerSynthesisRef.current?.("heuristic", latestEvents);
+    void triggerSynthesisRef.current?.("heuristic", { recentOverride: latestEvents });
   }, []);
 
   const telemetry = useTelemetryBuffer(handleHeuristicThreshold);
 
+  // Wrap workspace event emission so erasure/deletion snapshots push immediately to Gemini Live
+  const handleWorkspaceEvent = useCallback(
+    (
+      eventType: TelemetryEventType,
+      payload: TelemetryPayload,
+      options?: { immediateFlush?: boolean }
+    ) => {
+      telemetry.recordEvent(eventType, payload, options);
+      if (eventType === "stroke_erase" || eventType === "code_delete") {
+        const snapAfter = (payload as Record<string, unknown>).snapshot_after_b64;
+        if (typeof snapAfter === "string" && snapAfter.length > 0) {
+          pushLiveSnapshotRef.current(snapAfter);
+        }
+      }
+    },
+    [telemetry]
+  );
+
+  const handleLiveToolCall = useCallback(
+    async (args: Record<string, unknown>, transcript: string): Promise<LiveToolResult> => {
+      if (isSynthesizingRef.current || !cooldownRef.current.canAutoTrigger()) {
+        return { status: "already_synthesizing" };
+      }
+
+      const result = await triggerSynthesisRef.current?.("live_tool_call", {
+        liveToolArgs: args,
+        transcriptExcerpt: transcript,
+      });
+
+      if (!result) {
+        return {
+          status: "error",
+          message: "Simulation synthesis failed; invite the student to retry.",
+        };
+      }
+
+      return {
+        status: "rendered",
+        diagnosed_misconception: result.diagnosed_misconception,
+        coaching_focus:
+          "Ask the student in 1-2 brief Socratic sentences to adjust the interactive controls on the right pane and compare the live readouts to their assumption.",
+      };
+    },
+    []
+  );
+
+  const captureCurrentSnapshot = useCallback(
+    () => workspaceRef.current?.captureSnapshotB64() ?? null,
+    []
+  );
+
+  const live = useGeminiLive({
+    problem: activeProblem,
+    sessionId: telemetry.sessionId,
+    captureSnapshotB64: captureCurrentSnapshot,
+    onEmitEvent: telemetry.recordEvent,
+    onLiveToolCall: handleLiveToolCall,
+  });
+
+  useEffect(() => {
+    pushLiveSnapshotRef.current = live.pushImmediateSnapshot;
+  }, [live.pushImmediateSnapshot]);
+
   const triggerSynthesis = useCallback(
-    async (source: TriggerSource, recentOverride?: TelemetryEvent[]) => {
-      if (isSynthesizingRef.current) return;
+    async (
+      source: TriggerSource,
+      options?: {
+        recentOverride?: TelemetryEvent[];
+        liveToolArgs?: Record<string, unknown>;
+        transcriptExcerpt?: string;
+      }
+    ): Promise<SimulationGenerateResponse | null> => {
+      if (isSynthesizingRef.current) return null;
       isSynthesizingRef.current = true;
       setIsSynthesizing(true);
       setSynthError(null);
       setLastTriggerSource(source);
+      setLastLiveToolArgs(options?.liveToolArgs ?? null);
+      const effectiveTranscript = options?.transcriptExcerpt ?? live.transcriptExcerpt;
+      setLastTranscriptForSim(effectiveTranscript);
       setRightTab("simulation");
       cooldownRef.current.recordTrigger();
       setCooldownRemainingSec(Math.ceil(cooldownRef.current.getRemainingMs() / 1000));
@@ -125,7 +211,7 @@ export function App() {
       try {
         await telemetry.flushNow();
 
-        const recentEvents = recentOverride ?? telemetry.getRecentEvents(30);
+        const recentEvents = options?.recentOverride ?? telemetry.getRecentEvents(30);
         const liveSnap = workspaceRef.current?.captureSnapshotB64() ?? undefined;
         const snapshotBefore = telemetry.latestSnapshotBefore ?? liveSnap;
         const snapshotAfter = telemetry.latestSnapshotAfter ?? liveSnap;
@@ -134,6 +220,8 @@ export function App() {
           session_id: telemetry.sessionId,
           problem_id: activeProblemIdRef.current,
           trigger_source: source,
+          live_tool_args: options?.liveToolArgs,
+          transcript_excerpt: effectiveTranscript || undefined,
           snapshot_before_b64: snapshotBefore,
           snapshot_after_b64: snapshotAfter,
           recent_events: recentEvents.slice(-25),
@@ -149,31 +237,46 @@ export function App() {
           },
           { immediateFlush: true }
         );
+        return resp;
       } catch (err) {
         const message =
           err instanceof Error ? err.message : "Failed to synthesize counter-example simulation.";
         setSynthError(message);
+        return null;
       } finally {
         isSynthesizingRef.current = false;
         setIsSynthesizing(false);
       }
     },
-    [telemetry]
+    [live.transcriptExcerpt, telemetry]
   );
 
   useEffect(() => {
     triggerSynthesisRef.current = triggerSynthesis;
   }, [triggerSynthesis]);
 
+  // Automatic single-retry recovery if a rendered iframe emits MENTALINT_SIM_ERROR
+  const handleIframeRuntimeError = useCallback((_simId: string, errMsg: string) => {
+    if (recoveredSimCountRef.current >= 1 || isSynthesizingRef.current) return;
+    recoveredSimCountRef.current += 1;
+    setSynthError(`Recovered from simulation runtime error (${errMsg}) — regenerating safely...`);
+    void triggerSynthesisRef.current?.("manual");
+  }, []);
+
   const handleSelectProblem = (nextId: ProblemId) => {
     if (nextId === problemId) return;
+    live.stopSession();
+    live.clearTranscripts();
     setProblemId(nextId);
     setShowDemoHint(false);
     setSimulation(null);
     setLastTriggerSource(null);
+    setLastLiveToolArgs(null);
+    setLastTranscriptForSim("");
     setSynthError(null);
     setRightTab("simulation");
     cooldownRef.current.reset();
+    recoveredSimCountRef.current = 0;
     setCooldownRemainingSec(0);
     telemetry.resetSession();
   };
@@ -190,12 +293,36 @@ export function App() {
         onSelectProblem={handleSelectProblem}
         health={health}
         healthError={healthError}
-        connectionStatus={isSynthesizing ? "synthesizing" : "heuristic"}
+        liveStatus={live.status}
+        micMode={live.micMode}
+        useMicOnStart={live.useMicOnStart}
+        speakerMuted={live.speakerMuted}
         isSynthesizing={isSynthesizing}
         theme={theme}
         onToggleTheme={handleToggleTheme}
-        onManualDebug={() => void triggerSynthesis("manual")}
+        onStartLive={() => void live.startSession()}
+        onStopLive={live.stopSession}
+        onToggleMic={() => void live.toggleMic()}
+        onToggleSpeakerMute={live.toggleSpeakerMute}
+        onManualDebug={() => {
+          recoveredSimCountRef.current = 0;
+          void triggerSynthesis("manual");
+        }}
       />
+
+      {live.liveNotice && (
+        <div className="live-notice-bar" role="status">
+          <span>{live.liveNotice}</span>
+          <button
+            type="button"
+            className="live-notice-dismiss"
+            onClick={live.dismissNotice}
+            aria-label="Dismiss notice"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <main className="ws-main">
         {/* Left Pane: Process Capture Workspace + Friction Timeline */}
@@ -225,14 +352,14 @@ export function App() {
               ref={workspaceRef}
               problem={activeProblem}
               theme={theme}
-              onEmitEvent={telemetry.recordEvent}
+              onEmitEvent={handleWorkspaceEvent}
             />
           ) : (
             <CodeWorkspace
               ref={workspaceRef}
               problem={activeProblem}
               theme={theme}
-              onEmitEvent={telemetry.recordEvent}
+              onEmitEvent={handleWorkspaceEvent}
             />
           )}
 
@@ -287,12 +414,21 @@ export function App() {
                 simulation={simulation}
                 isSynthesizing={isSynthesizing}
                 errorMessage={synthError}
-                onRequestDebug={() => void triggerSynthesis("manual")}
+                tutorCaption={live.tutorCaption}
+                isTutorSpeaking={live.isTutorSpeaking}
+                isLiveConnected={live.status === "observing"}
+                onRequestDebug={() => {
+                  recoveredSimCountRef.current = 0;
+                  void triggerSynthesis("manual");
+                }}
+                onRuntimeError={handleIframeRuntimeError}
               />
             ) : (
               <ReasoningDrawer
                 simulation={simulation}
                 triggerSource={lastTriggerSource}
+                liveToolArgs={lastLiveToolArgs}
+                transcriptExcerpt={lastTranscriptForSim || live.transcriptExcerpt}
                 snapshotBeforeB64={telemetry.latestSnapshotBefore}
                 snapshotAfterB64={telemetry.latestSnapshotAfter}
               />

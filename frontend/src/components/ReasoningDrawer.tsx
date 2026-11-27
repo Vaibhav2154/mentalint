@@ -4,6 +4,8 @@ import type { SimulationGenerateResponse, TriggerSource } from "../types/simulat
 interface ReasoningDrawerProps {
   simulation: SimulationGenerateResponse | null;
   triggerSource: TriggerSource | null;
+  liveToolArgs: Record<string, unknown> | null;
+  transcriptExcerpt: string;
   snapshotBeforeB64: string | null;
   snapshotAfterB64: string | null;
 }
@@ -15,6 +17,8 @@ function toDataUrl(b64: string): string {
 export function ReasoningDrawer({
   simulation,
   triggerSource,
+  liveToolArgs,
+  transcriptExcerpt,
   snapshotBeforeB64,
   snapshotAfterB64,
 }: ReasoningDrawerProps) {
@@ -37,7 +41,7 @@ export function ReasoningDrawer({
         <div className="sim-empty-card">
           <h3>No Diagnostic Trace Yet</h3>
           <p>
-            Once a misconception simulation is synthesized (via cognitive friction detection or the manual debug button), this inspector displays the diagnosed mental model, erased intuition, before/after canvas diff, numbered Gemini reasoning trace, and self-contained HTML/JS source.
+            Once a misconception simulation is synthesized (via Gemini Live tool call, local cognitive friction heuristic, or the manual debug button), this inspector displays the diagnosed mental model, erased intuition, voice transcript excerpt, before/after snapshot diff, numbered reasoning trace, and self-contained HTML/JS source.
           </p>
         </div>
       </div>
@@ -45,6 +49,11 @@ export function ReasoningDrawer({
   }
 
   const htmlKb = (new Blob([simulation.simulation_html]).size / 1024).toFixed(1);
+  const studentQuote =
+    liveToolArgs && typeof liveToolArgs.student_quote === "string"
+      ? liveToolArgs.student_quote.trim()
+      : "";
+  const effectiveTranscript = transcriptExcerpt.trim() || studentQuote;
 
   return (
     <div className="rd-wrap">
@@ -78,6 +87,13 @@ export function ReasoningDrawer({
           <div className="rd-card-label">Cognitive Friction Signal</div>
           <p className="rd-card-text">{simulation.cognitive_friction_signal}</p>
         </article>
+
+        {effectiveTranscript && (
+          <article className="rd-card teal">
+            <div className="rd-card-label">Captured Student Voice Excerpt</div>
+            <p className="rd-card-text">“{effectiveTranscript}”</p>
+          </article>
+        )}
       </div>
 
       {(snapshotBeforeB64 || snapshotAfterB64) && (
