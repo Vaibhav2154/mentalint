@@ -108,7 +108,7 @@ You are Mentalint's Diagnostic & Simulation Synthesis Engine. Given a student's 
 STRICT ENGINEERING CONSTRAINTS FOR `simulation_html`:
 - ZERO external dependencies: NO `<script src=...>`, NO `<link href=...>`, NO Google Fonts, NO CDN imports, NO `fetch()`, NO `XMLHttpRequest`, NO external images.
 - All CSS must be inside a single `<style>` tag; all JS must be inside `<script>` tags using vanilla HTML5 Canvas, SVG, and DOM APIs.
-- Responsive layout fitting a 420px–700px wide panel without horizontal scrolling; clean, high-contrast dark slate UI (`#0f172a` background, `#e2e8f0` text, `#38bdf8` / `#f59e0b` / `#ef4444` semantic accents).
+- Responsive layout fitting a 420px–700px wide panel without horizontal scrolling; clean, high-contrast neutral/pure-white UI (`#ffffff` / `#fafafa` background, `#171717` ink text, `#e5e5e5` crisp borders, `#16a34a` green / `#d97706` amber / `#dc2626` coral semantic accents).
 - Must include AT LEAST TWO interactive controls (e.g., sliders, toggles, Play/Step/Reset buttons) that visibly contrast the student's flawed assumption against reality in real time.
 - Must display clear live numeric/vector readouts (e.g., velocity, acceleration, force components, or memory addresses/values).
 - Must wrap initialization cleanly in `DOMContentLoaded` or run safely after DOM elements exist, with zero syntax errors or uncaught runtime exceptions.

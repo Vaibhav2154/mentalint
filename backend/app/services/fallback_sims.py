@@ -25,17 +25,18 @@ _FREEFALL_HTML: str = """<!DOCTYPE html>
 <title>Free-Fall: Vacuum vs Air Resistance</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;padding:12px;min-height:100vh}
-  h2{font-size:1rem;color:#38bdf8;margin-bottom:8px;text-align:center}
-  .controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;justify-content:center}
-  label{font-size:0.75rem;color:#94a3b8}
-  input[type=range]{width:100px;accent-color:#38bdf8}
-  button{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.75rem}
-  button.active{background:#0369a1;border-color:#38bdf8}
-  canvas{display:block;margin:0 auto;border-radius:8px;background:#1e293b}
-  .readout{display:flex;justify-content:space-around;margin-top:8px;font-size:0.72rem;color:#94a3b8}
-  .readout span b{color:#f59e0b}
-  #verdict{text-align:center;margin-top:6px;font-size:0.78rem;color:#34d399;min-height:1.2em}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:12px;min-height:100vh}
+  h2{font-size:1rem;color:#171717;margin-bottom:8px;text-align:center}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;justify-content:center;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px}
+  label{font-size:0.75rem;color:#525252}
+  input[type=range]{width:100px;accent-color:#16a34a}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:0.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  #playBtn{background:#16a34a;border-color:#15803d;color:#ffffff}
+  canvas{display:block;margin:0 auto;border-radius:8px;background:#fafafa;border:1px solid #e5e5e5}
+  .readout{display:flex;justify-content:space-around;margin-top:8px;font-size:0.74rem;color:#525252}
+  .readout span b{color:#15803d}
+  #verdict{text-align:center;margin-top:8px;font-size:0.78rem;color:#15803d;font-weight:600;min-height:1.2em}
 </style>
 </head>
 <body>
@@ -202,18 +203,18 @@ _INCLINE_HTML: str = """<!DOCTYPE html>
 <title>Incline Force Visualizer</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;padding:12px}
-  h2{font-size:1rem;color:#38bdf8;margin-bottom:8px;text-align:center}
-  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-bottom:10px;align-items:center}
-  label{font-size:0.75rem;color:#94a3b8}
-  input[type=range]{width:120px;accent-color:#38bdf8}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:12px}
+  h2{font-size:1rem;color:#171717;margin-bottom:8px;text-align:center}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-bottom:10px;align-items:center;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px}
+  label{font-size:0.75rem;color:#525252}
+  input[type=range]{width:120px;accent-color:#16a34a}
   .toggle-group{display:flex;gap:4px}
-  button{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:0.75rem}
-  button.active{background:#0369a1;border-color:#38bdf8}
-  canvas{display:block;margin:0 auto;border-radius:8px;background:#1e293b}
-  #readout{display:flex;flex-wrap:wrap;justify-content:space-around;margin-top:8px;font-size:0.72rem;color:#94a3b8;gap:4px}
-  #readout b{color:#f59e0b}
-  #verdict{text-align:center;margin-top:6px;font-size:0.78rem;min-height:1.2em}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:0.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  canvas{display:block;margin:0 auto;border-radius:8px;background:#fafafa;border:1px solid #e5e5e5}
+  #readout{display:flex;flex-wrap:wrap;justify-content:space-around;margin-top:8px;font-size:0.74rem;color:#525252;gap:4px}
+  #readout b{color:#15803d}
+  #verdict{text-align:center;margin-top:8px;font-size:0.78rem;font-weight:600;min-height:1.2em}
 </style>
 </head>
 <body>
@@ -366,23 +367,24 @@ _POINTER_SWAP_HTML: str = """<!DOCTYPE html>
 <title>C Pointer Swap: Stack Frame Visualizer</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;padding:12px}
-  h2{font-size:.95rem;color:#38bdf8;margin-bottom:8px;text-align:center}
-  .controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:10px}
-  button{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:4px 12px;border-radius:6px;cursor:pointer;font-size:.75rem}
-  button.active{background:#0369a1;border-color:#38bdf8}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:12px}
+  h2{font-size:.95rem;color:#171717;margin-bottom:8px;text-align:center}
+  .controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:10px;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 12px;border-radius:6px;cursor:pointer;font-size:.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  #stepBtn{background:#16a34a;border-color:#15803d;color:#ffffff}
   button:disabled{opacity:.4;cursor:not-allowed}
   .frames{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:8px}
-  .frame{background:#1e293b;border:1.5px solid #334155;border-radius:8px;padding:10px;min-width:150px}
-  .frame h3{font-size:.78rem;color:#38bdf8;margin-bottom:6px;border-bottom:1px solid #334155;padding-bottom:4px}
-  .cell{display:flex;justify-content:space-between;align-items:center;padding:3px 0;font-size:.75rem;border-bottom:1px solid #1e293b}
-  .cell .addr{color:#64748b;font-size:.65rem}
+  .frame{background:#fafafa;border:1.5px solid #d4d4d4;border-radius:8px;padding:10px;min-width:165px}
+  .frame h3{font-size:.78rem;color:#15803d;margin-bottom:6px;border-bottom:1px solid #e5e5e5;padding-bottom:4px}
+  .cell{display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:.75rem;border-bottom:1px solid #f0f0f0}
+  .cell .addr{color:#737373;font-size:.65rem}
   .cell .val{font-weight:bold}
-  .changed{color:#f59e0b}
-  .unchanged{color:#94a3b8}
-  #verdict{text-align:center;font-size:.78rem;min-height:1.5em;margin-top:6px}
-  #step-info{text-align:center;font-size:.7rem;color:#94a3b8;margin-bottom:4px;min-height:1em}
-  code{font-size:.7rem;background:#1e293b;padding:2px 4px;border-radius:3px;color:#7dd3fc}
+  .changed{color:#d97706}
+  .unchanged{color:#525252}
+  #verdict{text-align:center;font-size:.78rem;font-weight:600;min-height:1.5em;margin-top:6px}
+  #step-info{text-align:center;font-size:.74rem;color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:6px;padding:6px 10px;margin-bottom:8px;min-height:1em}
+  code{font-size:.7rem;background:#f5f5f5;padding:2px 4px;border-radius:3px;color:#15803d}
 </style>
 </head>
 <body>
@@ -495,17 +497,17 @@ _GENERIC_HTML: str = """<!DOCTYPE html>
 <title>Mentalint Concept Sandbox: Hypothesis vs. Reality</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;padding:12px}
-  h2{font-size:.95rem;color:#38bdf8;margin-bottom:8px;text-align:center}
-  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin-bottom:10px}
-  label{font-size:.75rem;color:#94a3b8}
-  input[type=range]{width:110px;accent-color:#38bdf8}
-  button{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:.75rem}
-  button.active{background:#0369a1;border-color:#38bdf8}
-  canvas{display:block;margin:0 auto;border-radius:8px;background:#1e293b}
-  .readout{display:flex;justify-content:space-around;margin-top:8px;font-size:.75rem;color:#94a3b8}
-  .readout b{color:#f59e0b}
-  #verdict{text-align:center;margin-top:6px;font-size:.78rem;color:#34d399;min-height:1.2em}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:12px}
+  h2{font-size:.95rem;color:#171717;margin-bottom:8px;text-align:center}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin-bottom:10px;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px}
+  label{font-size:.75rem;color:#525252}
+  input[type=range]{width:110px;accent-color:#16a34a}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  canvas{display:block;margin:0 auto;border-radius:8px;background:#fafafa;border:1px solid #e5e5e5}
+  .readout{display:flex;justify-content:space-around;margin-top:8px;font-size:.75rem;color:#525252}
+  .readout b{color:#15803d}
+  #verdict{text-align:center;margin-top:6px;font-size:.78rem;color:#15803d;font-weight:600;min-height:1.2em}
 </style>
 </head>
 <body>
