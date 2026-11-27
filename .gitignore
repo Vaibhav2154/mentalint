@@ -1,0 +1,23 @@
+# Local tooling & AI plugins
+.agents/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Python / Backend
+backend/.venv/
+.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend build / deps
+frontend/dist/
+frontend/node_modules/
+
+# OS
+.DS_Store
