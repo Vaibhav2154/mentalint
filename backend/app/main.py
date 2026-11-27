@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -5,15 +7,41 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
-from app.routes import health
+from app.routes import health, session, simulation, telemetry
 from app.schemas import ErrorDetail, ErrorResponse
+from app.services.telemetry_store import create_telemetry_store
 
 settings = get_settings()
+
+
+# ---------------------------------------------------------------------------
+# Lifespan: initialise/teardown TelemetryStore
+# ---------------------------------------------------------------------------
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialise shared application state before the first request."""
+    active_settings = get_settings()
+    store = create_telemetry_store(
+        active_settings.resolved_telemetry_store,
+        project_id=active_settings.normalized_gcp_project,
+    )
+    app.state.telemetry_store = store
+    yield
+    # Nothing to tear down for InMemory; Firestore connections are managed by SDK.
+
+
+# ---------------------------------------------------------------------------
+# Application factory
+# ---------------------------------------------------------------------------
+
 
 app = FastAPI(
     title="Mentalint API",
     description="Process-Level Misconception Debugger backend",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -23,6 +51,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ---------------------------------------------------------------------------
+# Exception handlers — canonical ErrorResponse envelope
+# ---------------------------------------------------------------------------
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -59,4 +92,11 @@ async def validation_exception_handler(
     return JSONResponse(status_code=422, content=payload)
 
 
+# ---------------------------------------------------------------------------
+# Routers
+# ---------------------------------------------------------------------------
+
 app.include_router(health.router, prefix="/api")
+app.include_router(session.router, prefix="/api")
+app.include_router(telemetry.router, prefix="/api")
+app.include_router(simulation.router, prefix="/api")
