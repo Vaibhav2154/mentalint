@@ -1,13 +1,15 @@
 import type { LiveConnectionStatus, MicMode } from "../hooks/useGeminiLive";
-import type { ProblemDefinition, ProblemId } from "../types/problem";
+import type { ProblemDefinition, WorkspaceMode } from "../types/problem";
 import type { HealthResponse } from "../types/simulation";
 
 export type ThemeMode = "light" | "dark";
 
 interface WorkspaceHeaderProps {
-  problems: ProblemDefinition[];
   activeProblem: ProblemDefinition;
-  onSelectProblem: (id: ProblemId) => void;
+  totalProblems: number;
+  workspaceMode: WorkspaceMode;
+  onToggleWorkspaceMode: (mode: WorkspaceMode) => void;
+  onOpenProblemBrowser: () => void;
   health: HealthResponse | null;
   healthError: boolean;
   liveStatus: LiveConnectionStatus;
@@ -25,9 +27,11 @@ interface WorkspaceHeaderProps {
 }
 
 export function WorkspaceHeader({
-  problems,
   activeProblem,
-  onSelectProblem,
+  totalProblems,
+  workspaceMode,
+  onToggleWorkspaceMode,
+  onOpenProblemBrowser,
   health,
   healthError,
   liveStatus,
@@ -115,6 +119,11 @@ export function WorkspaceHeader({
     };
   })();
 
+  const problemLabel =
+    activeProblem.leetcode_number != null
+      ? `#${activeProblem.leetcode_number} · ${activeProblem.title}`
+      : `${activeProblem.domain} · ${activeProblem.title}`;
+
   return (
     <header className="ws-header">
       <div className="ws-header-left">
@@ -138,24 +147,38 @@ export function WorkspaceHeader({
           </div>
         </div>
 
-        <label className="ws-select-wrap" aria-label="Select problem">
+        <button
+          type="button"
+          className="ws-picker-trigger"
+          onClick={onOpenProblemBrowser}
+          title={`Browse all ${totalProblems} problems & DSA Sheet (⌘K / Ctrl+K)`}
+        >
           <span className="ws-domain-dot" aria-hidden="true" />
-          <select
-            className="ws-select"
-            value={activeProblem.id}
-            onChange={(e) => onSelectProblem(e.target.value as ProblemId)}
-          >
-            {problems.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.domain} · {p.title}
-              </option>
-            ))}
-          </select>
-        </label>
+          <span className="ws-picker-text">{problemLabel}</span>
+          {activeProblem.pattern && (
+            <span className="ws-picker-pattern">{activeProblem.pattern}</span>
+          )}
+          <kbd className="ws-kbd">⌘K</kbd>
+        </button>
 
-        <span className="chip chip-green">
-          {activeProblem.mode === "canvas" ? "Canvas" : "Code"}
-        </span>
+        <div className="ws-mode-switch" role="group" aria-label="Workspace mode">
+          <button
+            type="button"
+            className={workspaceMode === "canvas" ? "ws-mode-btn active" : "ws-mode-btn"}
+            onClick={() => onToggleWorkspaceMode("canvas")}
+            title="Sketch diagrams or dry-run algorithms on canvas"
+          >
+            Canvas
+          </button>
+          <button
+            type="button"
+            className={workspaceMode === "code" ? "ws-mode-btn active" : "ws-mode-btn"}
+            onClick={() => onToggleWorkspaceMode("code")}
+            title="Write and debug code"
+          >
+            Code
+          </button>
+        </div>
       </div>
 
       <div className="ws-header-right">
@@ -230,7 +253,7 @@ export function WorkspaceHeader({
             disabled={healthError}
             title={
               useMicOnStart
-                ? "Start Gemini Live session with microphone + canvas snapshots"
+                ? "Start Gemini Live session with microphone + workspace snapshots"
                 : "Start Gemini Live session in Vision-Only mode (no microphone requested)"
             }
           >

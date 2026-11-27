@@ -1,4 +1,4 @@
-import type { ProblemId } from "./problem";
+import type { CodeLanguage, ProblemId } from "./problem";
 import type { TelemetryEvent } from "./telemetry";
 
 export type TriggerSource = "live_tool_call" | "heuristic" | "manual";
@@ -24,10 +24,20 @@ export interface SessionTokenResponse {
   ws_url: string;
 }
 
+export interface ProblemContextOverride {
+  title?: string;
+  prompt?: string;
+  pattern?: string;
+  difficulty?: string;
+  target_misconception?: string;
+}
+
 export interface SimulationGenerateRequest {
   session_id: string;
   problem_id: ProblemId;
   trigger_source: TriggerSource;
+  language?: CodeLanguage;
+  problem_context?: ProblemContextOverride;
   live_tool_args?: Record<string, unknown>;
   transcript_excerpt?: string;
   snapshot_before_b64?: string;

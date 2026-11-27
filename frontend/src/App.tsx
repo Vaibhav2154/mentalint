@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import { CodeWorkspace } from "./components/CodeWorkspace";
 import { FrictionTimeline } from "./components/FrictionTimeline";
+import { ProblemBrowserModal } from "./components/ProblemBrowserModal";
 import { ReasoningDrawer } from "./components/ReasoningDrawer";
 import { SimSandbox } from "./components/SimSandbox";
 import {
@@ -12,12 +13,16 @@ import {
   WorkspaceHeader,
   type ThemeMode,
 } from "./components/WorkspaceHeader";
-import { PROBLEMS, getProblemById } from "./data/problems";
+import { PROBLEMS } from "./data/problems";
 import { useGeminiLive, type LiveToolResult } from "./hooks/useGeminiLive";
 import { useTelemetryBuffer } from "./hooks/useTelemetryBuffer";
-import { fetchHealth, generateSimulation } from "./services/api";
+import { fetchHealth, fetchProblems, generateSimulation } from "./services/api";
 import { TriggerCooldownManager } from "./services/frictionDetector";
-import type { ProblemId } from "./types/problem";
+import type {
+  CodeLanguage,
+  ProblemDefinition,
+  WorkspaceMode,
+} from "./types/problem";
 import type {
   HealthResponse,
   SimulationGenerateResponse,
@@ -28,6 +33,7 @@ import type { TelemetryEvent, TelemetryEventType, TelemetryPayload } from "./typ
 type RightTab = "simulation" | "reasoning";
 
 const THEME_STORAGE_KEY = "mentalint-theme";
+const PROGRESS_STORAGE_KEY = "mentalint-problem-progress";
 
 function loadInitialTheme(): ThemeMode {
   try {
@@ -39,9 +45,42 @@ function loadInitialTheme(): ThemeMode {
   return "light";
 }
 
+function loadInitialProgress(): Record<string, "practiced" | "mastered"> {
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    if (raw) {
+      return JSON.parse(raw) as Record<string, "practiced" | "mastered">;
+    }
+  } catch {
+    // Ignore parse/storage errors
+  }
+  return {};
+}
+
+function defaultLanguageForProblem(problem: ProblemDefinition): CodeLanguage {
+  if (problem.id === "cs-c-pointer-swap") return "c";
+  if (problem.starter_code_by_lang) {
+    if (problem.starter_code_by_lang.python) return "python";
+    if (problem.starter_code_by_lang.c) return "c";
+    if (problem.starter_code_by_lang.cpp) return "cpp";
+    if (problem.starter_code_by_lang.javascript) return "javascript";
+  }
+  return "python";
+}
+
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
-  const [problemId, setProblemId] = useState<ProblemId>("physics-freefall");
+  const [catalog, setCatalog] = useState<ProblemDefinition[]>(PROBLEMS);
+  const [activeProblem, setActiveProblem] = useState<ProblemDefinition>(PROBLEMS[0]);
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(PROBLEMS[0].mode);
+  const [codeLanguage, setCodeLanguage] = useState<CodeLanguage>(() =>
+    defaultLanguageForProblem(PROBLEMS[0])
+  );
+  const [isBrowserOpen, setIsBrowserOpen] = useState<boolean>(false);
+  const [solvedMap, setSolvedMap] = useState<Record<string, "practiced" | "mastered">>(
+    loadInitialProgress
+  );
+
   const [showDemoHint, setShowDemoHint] = useState<boolean>(false);
   const [rightTab, setRightTab] = useState<RightTab>("simulation");
 
@@ -59,7 +98,8 @@ export function App() {
   const workspaceRef = useRef<WorkspaceSnapshotHandle | null>(null);
   const cooldownRef = useRef<TriggerCooldownManager>(new TriggerCooldownManager());
   const isSynthesizingRef = useRef<boolean>(false);
-  const activeProblemIdRef = useRef<ProblemId>(problemId);
+  const activeProblemRef = useRef<ProblemDefinition>(activeProblem);
+  const codeLanguageRef = useRef<CodeLanguage>(codeLanguage);
   const recoveredSimCountRef = useRef<number>(0);
   const triggerSynthesisRef = useRef<
     | ((
@@ -74,11 +114,13 @@ export function App() {
   >(null);
   const pushLiveSnapshotRef = useRef<(b64: string) => void>(() => {});
 
-  const activeProblem = getProblemById(problemId);
+  useEffect(() => {
+    activeProblemRef.current = activeProblem;
+  }, [activeProblem]);
 
   useEffect(() => {
-    activeProblemIdRef.current = problemId;
-  }, [problemId]);
+    codeLanguageRef.current = codeLanguage;
+  }, [codeLanguage]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -89,7 +131,27 @@ export function App() {
     }
   }, [theme]);
 
-  // Check backend /api/health on mount
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(solvedMap));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [solvedMap]);
+
+  // Global Cmd+K / Ctrl+K shortcut to open DSA Sheet Problem Browser
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsBrowserOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Load backend health + full 150+ problem catalog on mount
   useEffect(() => {
     let active = true;
     fetchHealth()
@@ -102,6 +164,20 @@ export function App() {
         if (!active) return;
         setHealthError(true);
       });
+
+    fetchProblems({ limit: 500 })
+      .then((res) => {
+        if (!active || res.items.length === 0) return;
+        setCatalog(res.items);
+        const refreshed = res.items.find((p) => p.id === activeProblemRef.current.id);
+        if (refreshed) {
+          setActiveProblem(refreshed);
+        }
+      })
+      .catch(() => {
+        // Offline fallback: keep bundled core PROBLEMS
+      });
+
     return () => {
       active = false;
     };
@@ -124,7 +200,6 @@ export function App() {
 
   const telemetry = useTelemetryBuffer(handleHeuristicThreshold);
 
-  // Wrap workspace event emission so erasure/deletion snapshots push immediately to Gemini Live
   const handleWorkspaceEvent = useCallback(
     (
       eventType: TelemetryEventType,
@@ -208,6 +283,8 @@ export function App() {
       cooldownRef.current.recordTrigger();
       setCooldownRemainingSec(Math.ceil(cooldownRef.current.getRemainingMs() / 1000));
 
+      const currentProblem = activeProblemRef.current;
+
       try {
         await telemetry.flushNow();
 
@@ -218,8 +295,16 @@ export function App() {
 
         const resp = await generateSimulation({
           session_id: telemetry.sessionId,
-          problem_id: activeProblemIdRef.current,
+          problem_id: currentProblem.id,
           trigger_source: source,
+          language: codeLanguageRef.current,
+          problem_context: {
+            title: currentProblem.title,
+            prompt: currentProblem.prompt,
+            pattern: currentProblem.pattern ?? undefined,
+            difficulty: currentProblem.difficulty ?? undefined,
+            target_misconception: currentProblem.target_misconception,
+          },
           live_tool_args: options?.liveToolArgs,
           transcript_excerpt: effectiveTranscript || undefined,
           snapshot_before_b64: snapshotBefore,
@@ -228,6 +313,9 @@ export function App() {
         });
 
         setSimulation(resp);
+        setSolvedMap((prev) =>
+          prev[currentProblem.id] ? prev : { ...prev, [currentProblem.id]: "practiced" }
+        );
         telemetry.recordEvent(
           "sim_triggered",
           {
@@ -255,7 +343,6 @@ export function App() {
     triggerSynthesisRef.current = triggerSynthesis;
   }, [triggerSynthesis]);
 
-  // Automatic single-retry recovery if a rendered iframe emits MENTALINT_SIM_ERROR
   const handleIframeRuntimeError = useCallback((_simId: string, errMsg: string) => {
     if (recoveredSimCountRef.current >= 1 || isSynthesizingRef.current) return;
     recoveredSimCountRef.current += 1;
@@ -263,11 +350,13 @@ export function App() {
     void triggerSynthesisRef.current?.("manual");
   }, []);
 
-  const handleSelectProblem = (nextId: ProblemId) => {
-    if (nextId === problemId) return;
+  const handleSelectProblem = (nextProblem: ProblemDefinition) => {
+    if (nextProblem.id === activeProblem.id) return;
     live.stopSession();
     live.clearTranscripts();
-    setProblemId(nextId);
+    setActiveProblem(nextProblem);
+    setWorkspaceMode(nextProblem.mode);
+    setCodeLanguage(defaultLanguageForProblem(nextProblem));
     setShowDemoHint(false);
     setSimulation(null);
     setLastTriggerSource(null);
@@ -281,6 +370,17 @@ export function App() {
     telemetry.resetSession();
   };
 
+  const handleToggleSolved = (id: string) => {
+    setSolvedMap((prev) => {
+      if (prev[id]) {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      return { ...prev, [id]: "practiced" };
+    });
+  };
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
   };
@@ -288,9 +388,11 @@ export function App() {
   return (
     <div className="app-shell">
       <WorkspaceHeader
-        problems={PROBLEMS}
         activeProblem={activeProblem}
-        onSelectProblem={handleSelectProblem}
+        totalProblems={catalog.length}
+        workspaceMode={workspaceMode}
+        onToggleWorkspaceMode={setWorkspaceMode}
+        onOpenProblemBrowser={() => setIsBrowserOpen(true)}
         health={health}
         healthError={healthError}
         liveStatus={live.status}
@@ -331,23 +433,39 @@ export function App() {
             <div className="prompt-bar-top">
               <div>
                 <div className="prompt-label">
-                  {activeProblem.domain} · {activeProblem.title}
+                  {activeProblem.domain}
+                  {activeProblem.pattern ? ` · ${activeProblem.pattern}` : ""}
+                  {activeProblem.leetcode_number != null ? ` · #${activeProblem.leetcode_number}` : ""}
+                  {activeProblem.difficulty ? ` · ${activeProblem.difficulty}` : ""}
                 </div>
                 <p className="prompt-text">{activeProblem.prompt}</p>
               </div>
-              <button
-                type="button"
-                className="chip hint-toggle-btn"
-                onClick={() => setShowDemoHint((v) => !v)}
-                aria-expanded={showDemoHint}
-              >
-                💡 {showDemoHint ? "Hide Hint" : "Demo Hint"}
-              </button>
+              <div className="prompt-actions">
+                {activeProblem.external_url && (
+                  <a
+                    href={activeProblem.external_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="chip hint-toggle-btn"
+                    title="Open problem statement on LeetCode"
+                  >
+                    LeetCode ↗
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="chip hint-toggle-btn"
+                  onClick={() => setShowDemoHint((v) => !v)}
+                  aria-expanded={showDemoHint}
+                >
+                  💡 {showDemoHint ? "Hide Hint" : "Hint"}
+                </button>
+              </div>
             </div>
             {showDemoHint && <div className="hint-banner">{activeProblem.demo_hint}</div>}
           </div>
 
-          {activeProblem.mode === "canvas" ? (
+          {workspaceMode === "canvas" ? (
             <TelemetryCanvas
               ref={workspaceRef}
               problem={activeProblem}
@@ -358,6 +476,8 @@ export function App() {
             <CodeWorkspace
               ref={workspaceRef}
               problem={activeProblem}
+              language={codeLanguage}
+              onChangeLanguage={setCodeLanguage}
               theme={theme}
               onEmitEvent={handleWorkspaceEvent}
             />
@@ -436,6 +556,16 @@ export function App() {
           </div>
         </section>
       </main>
+
+      <ProblemBrowserModal
+        isOpen={isBrowserOpen}
+        onClose={() => setIsBrowserOpen(false)}
+        problems={catalog}
+        activeProblemId={activeProblem.id}
+        solvedMap={solvedMap}
+        onToggleSolved={handleToggleSolved}
+        onSelectProblem={handleSelectProblem}
+      />
     </div>
   );
 }

@@ -110,7 +110,8 @@ STRICT ENGINEERING CONSTRAINTS FOR `simulation_html`:
 - All CSS must be inside a single `<style>` tag; all JS must be inside `<script>` tags using vanilla HTML5 Canvas, SVG, and DOM APIs.
 - Responsive layout fitting a 420px–700px wide panel without horizontal scrolling; clean, high-contrast neutral/pure-white UI (`#ffffff` / `#fafafa` background, `#171717` ink text, `#e5e5e5` crisp borders, `#16a34a` green / `#d97706` amber / `#dc2626` coral semantic accents).
 - Must include AT LEAST TWO interactive controls (e.g., sliders, toggles, Play/Step/Reset buttons) that visibly contrast the student's flawed assumption against reality in real time.
-- Must display clear live numeric/vector readouts (e.g., velocity, acceleration, force components, or memory addresses/values).
+- For DSA / LeetCode problems, visualize concrete data structures step-by-step (array indices with L/R or low/mid/high pointers, sliding windows, stack/queue state, linked-list memory nodes, BFS/DFS visited sets, or DP transition tables) so the learner sees the exact counter-example input where their flawed rule fails.
+- Must display clear live numeric/vector/state readouts (e.g., velocity, acceleration, force components, pointer indices, stack contents, or memory addresses/values).
 - Must wrap initialization cleanly in `DOMContentLoaded` or run safely after DOM elements exist, with zero syntax errors or uncaught runtime exceptions.
 """.strip()
 
@@ -200,24 +201,43 @@ def build_synthesis_user_prompt(
     live_tool_args: dict | None,
     transcript_excerpt: str | None,
     telemetry_events: list[dict],
+    language: str | None = None,
+    problem_context: dict | None = None,
 ) -> str:
     """
     Build the user-turn text prompt for the gemini-4-hydrogen synthesis call.
 
-    Image parts (snapshot_before_b64, snapshot_after_b64) are attached separately
-    as inline JPEG parts by gemini_service.py and are referenced here as placeholders.
+    Resolves problem details dynamically from ProblemCatalogService (with optional
+    client overrides) so all Physics, Systems, and 150+ DSA Sheet problems work.
     """
-    title = _PROBLEM_TITLES.get(problem_id, problem_id)
-    prompt_text = _PROBLEM_PROMPTS.get(problem_id, "See transcript for problem statement.")
-    misconception_ctx = _PROBLEM_MISCONCEPTIONS.get(problem_id, "Unknown.")
+    from app.services.problem_catalog import get_problem_catalog
+
+    catalog_entry = get_problem_catalog().get(problem_id) or {}
+    ctx = problem_context or {}
+
+    title = ctx.get("title") or catalog_entry.get("title") or _PROBLEM_TITLES.get(problem_id, problem_id)
+    prompt_text = (
+        ctx.get("prompt")
+        or catalog_entry.get("prompt")
+        or _PROBLEM_PROMPTS.get(problem_id, "See transcript for problem statement.")
+    )
+    pattern = ctx.get("pattern") or catalog_entry.get("pattern") or "General"
+    difficulty = ctx.get("difficulty") or catalog_entry.get("difficulty") or "N/A"
+    misconception_ctx = (
+        ctx.get("target_misconception")
+        or catalog_entry.get("target_misconception")
+        or _PROBLEM_MISCONCEPTIONS.get(problem_id, "Infer from telemetry and transcript.")
+    )
 
     live_args_json = json.dumps(live_tool_args or {}, ensure_ascii=False, indent=2)
     transcript = transcript_excerpt or "(no transcript excerpt available)"
     telemetry_block = _format_telemetry_events(telemetry_events)
+    lang_line = f"\n- Active Programming Language: {language}" if language else ""
 
     return f"""PROBLEM:
 - ID: {problem_id}
 - Title: {title}
+- Pattern / Category: {pattern} (Difficulty: {difficulty}){lang_line}
 - Prompt: {prompt_text}
 - Known Target Misconception Context: {misconception_ctx}
 

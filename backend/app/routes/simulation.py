@@ -21,15 +21,16 @@ from app.schemas import SimulationGenerateRequest, SimulationGenerateResponse
 from app.services import gemini_service, telemetry_store as ts_module
 from app.services.fallback_sims import get_fallback_diagnosis, get_fallback_simulation
 from app.services.html_validator import HtmlValidator
+from app.services.problem_catalog import get_problem_catalog
 
 router = APIRouter(tags=["simulation"])
 
 _validator = HtmlValidator()
 
 
-def _hardened_fallback_html(problem_id: str) -> str:
+def _hardened_fallback_html(problem_id: str, pattern_slug: str | None = None) -> str:
     """Return curated fallback simulation HTML hardened with CSP and error bridge."""
-    raw_fallback = get_fallback_simulation(problem_id)
+    raw_fallback = get_fallback_simulation(problem_id, pattern_slug=pattern_slug)
     validated = _validator.validate_and_harden(raw_fallback)
     return validated.html
 
@@ -65,6 +66,13 @@ async def generate_simulation(
         validation_warnings.append(f"SYNTHESIS_ERROR: {exc}")
         fallback_used = True
 
+    catalog_entry = get_problem_catalog().get(body.problem_id)
+    pattern_slug = (
+        str(catalog_entry["pattern_slug"])
+        if catalog_entry and catalog_entry.get("pattern_slug")
+        else None
+    )
+
     # 4. Validate HTML if synthesis succeeded, else return hardened fallback
     if gemini_output is not None:
         result = _validator.validate_and_harden(gemini_output.simulation_html)
@@ -73,13 +81,17 @@ async def generate_simulation(
         else:
             validation_warnings.extend(result.warnings)
             fallback_used = True
-            final_html = _hardened_fallback_html(body.problem_id)
+            final_html = _hardened_fallback_html(body.problem_id, pattern_slug=pattern_slug)
     else:
-        final_html = _hardened_fallback_html(body.problem_id)
+        final_html = _hardened_fallback_html(body.problem_id, pattern_slug=pattern_slug)
 
     # 5. Resolve diagnostic fields (live output or curated problem fallback)
     if gemini_output is None:
-        diag = get_fallback_diagnosis(body.problem_id, body.trigger_source)
+        diag = get_fallback_diagnosis(
+            body.problem_id,
+            body.trigger_source,
+            catalog_entry=catalog_entry,
+        )
         diagnosed_misconception = str(diag["diagnosed_misconception"])
         erased_valid_intuition = str(diag["erased_valid_intuition"])
         cognitive_friction_signal = str(diag["cognitive_friction_signal"])

@@ -1,9 +1,12 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ProblemId = Literal["physics-freefall", "physics-incline", "cs-c-pointer-swap", "freeform"]
+# Flexible slug supporting Physics, Systems, Freeform, and all DSA/LeetCode problems
+ProblemId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[a-z0-9-]+$")]
 WorkspaceMode = Literal["canvas", "code"]
+DifficultyLevel = Literal["Easy", "Medium", "Hard"]
+CodeLanguage = Literal["python", "cpp", "javascript", "c"]
 TriggerSource = Literal["live_tool_call", "heuristic", "manual"]
 TelemetryEventType = Literal[
     "stroke_add",
@@ -41,6 +44,58 @@ class HealthResponse(BaseModel):
     gemini_api_key_configured: bool
     live_model: str
     synth_model: str
+
+
+class ProblemItem(BaseModel):
+    """Canonical problem entry returned by /api/problems endpoints."""
+
+    id: ProblemId
+    leetcode_number: int | None = None
+    slug: str | None = None
+    domain: str
+    mode: WorkspaceMode
+    title: str
+    difficulty: DifficultyLevel | None = None
+    pattern: str | None = None
+    pattern_slug: str | None = None
+    sheet_tags: list[str] = Field(default_factory=list)
+    prompt: str
+    starter_code: str | None = None
+    starter_code_by_lang: dict[str, str] | None = None
+    starter_labels: list[str] | None = None
+    target_misconception: str
+    demo_hint: str
+    external_url: str | None = None
+
+
+class ProblemListResponse(BaseModel):
+    """Paginated response for GET /api/problems."""
+
+    total: int
+    limit: int
+    offset: int
+    items: list[ProblemItem]
+
+
+class FacetCount(BaseModel):
+    name: str
+    count: int
+
+
+class PatternFacetCount(BaseModel):
+    name: str
+    slug: str
+    count: int
+
+
+class ProblemFacetsResponse(BaseModel):
+    """Facet counts for domains, patterns, difficulties, and sheets."""
+
+    total: int
+    domains: list[FacetCount]
+    patterns: list[PatternFacetCount]
+    difficulties: list[FacetCount]
+    sheets: list[FacetCount]
 
 
 class SessionTokenRequest(BaseModel):
@@ -116,12 +171,24 @@ class GeminiSimulationOutput(BaseModel):
     simulation_html: str
 
 
+class ProblemContextOverride(BaseModel):
+    """Optional client-supplied problem metadata for dynamic/extended problems."""
+
+    title: str | None = None
+    prompt: str | None = None
+    pattern: str | None = None
+    difficulty: str | None = None
+    target_misconception: str | None = None
+
+
 class SimulationGenerateRequest(BaseModel):
     """Request payload for misconception diagnosis and simulation synthesis."""
 
     session_id: str
     problem_id: ProblemId
     trigger_source: TriggerSource
+    language: CodeLanguage | None = None
+    problem_context: ProblemContextOverride | None = None
     live_tool_args: dict[str, Any] | None = None
     transcript_excerpt: str | None = None
     snapshot_before_b64: str | None = None

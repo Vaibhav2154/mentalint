@@ -167,6 +167,12 @@ async def generate_simulation(
         live_tool_args=request.live_tool_args,
         transcript_excerpt=request.transcript_excerpt,
         telemetry_events=events_as_dicts,
+        language=request.language,
+        problem_context=(
+            request.problem_context.model_dump(exclude_none=True)
+            if request.problem_context
+            else None
+        ),
     )
 
     parts: list[types.Part] = [types.Part.from_text(text=user_prompt_text)]

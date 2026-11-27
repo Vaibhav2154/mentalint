@@ -659,9 +659,49 @@ _FALLBACK_DIAGNOSES: dict[str, dict[str, object]] = {
 }
 
 
-def get_fallback_diagnosis(problem_id: str, trigger_source: str) -> dict[str, object]:
+def get_fallback_diagnosis(
+    problem_id: str,
+    trigger_source: str,
+    catalog_entry: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Return curated diagnostic fields for `problem_id` when live synthesis falls back."""
-    entry = _FALLBACK_DIAGNOSES.get(problem_id, _FALLBACK_DIAGNOSES["freeform"])
+    if problem_id in _FALLBACK_DIAGNOSES:
+        entry = _FALLBACK_DIAGNOSES[problem_id]
+        return {
+            "diagnosed_misconception": str(entry["diagnosed_misconception"]),
+            "erased_valid_intuition": str(entry["erased_valid_intuition"]),
+            "cognitive_friction_signal": (
+                f"Fallback diagnosis activated via {trigger_source} trigger for {problem_id}."
+            ),
+            "reasoning_trace": list(entry["reasoning_trace"]),  # type: ignore[arg-type]
+        }
+
+    if catalog_entry:
+        title = str(catalog_entry.get("title", problem_id))
+        pattern = str(catalog_entry.get("pattern", "Algorithmic Pattern"))
+        misconception = str(
+            catalog_entry.get(
+                "target_misconception",
+                "Potential invariant or boundary bug detected during problem solving.",
+            )
+        )
+        return {
+            "diagnosed_misconception": misconception,
+            "erased_valid_intuition": (
+                f"Initial code/sketch for {title} was paused and revised on a core {pattern} invariant."
+            ),
+            "cognitive_friction_signal": (
+                f"Fallback pattern visualizer activated via {trigger_source} trigger for {title} ({pattern})."
+            ),
+            "reasoning_trace": [
+                f"1. Detected cognitive friction while working on {title} ({pattern}).",
+                f"2. Identified high-frequency {pattern} mental-model pitfall.",
+                f"3. Loaded pre-verified interactive {pattern} counter-example visualizer.",
+                "4. Step through the buggy vs. valid mode to verify where the invariant breaks.",
+            ],
+        }
+
+    entry = _FALLBACK_DIAGNOSES["freeform"]
     return {
         "diagnosed_misconception": str(entry["diagnosed_misconception"]),
         "erased_valid_intuition": str(entry["erased_valid_intuition"]),
@@ -672,6 +712,284 @@ def get_fallback_diagnosis(problem_id: str, trigger_source: str) -> dict[str, ob
     }
 
 # ---------------------------------------------------------------------------
+# DSA Pattern Fallback Visualizers (pure-white / neutral / green)
+# ---------------------------------------------------------------------------
+
+_DSA_WINDOW_HTML: str = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sliding Window &amp; Two Pointers Visualizer</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:14px}
+  h2{font-size:.98rem;text-align:center;margin-bottom:10px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px;margin-bottom:12px}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  #stepBtn{background:#16a34a;border-color:#15803d;color:#fff}
+  .arr{display:flex;gap:6px;justify-content:center;margin:18px 0;flex-wrap:wrap}
+  .cell{width:44px;height:52px;border-radius:8px;border:1.5px solid #d4d4d4;background:#fafafa;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:ui-monospace,monospace}
+  .cell.in-win{background:#f0fdf4;border-color:#16a34a}
+  .cell.bad{background:#fef2f2;border-color:#dc2626}
+  .cell .val{font-size:1rem;font-weight:700}
+  .cell .idx{font-size:.62rem;color:#737373}
+  .ptr{font-size:.66rem;font-weight:700;color:#15803d;margin-top:2px}
+  .readout{display:flex;justify-content:space-around;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px;font-size:.76rem;font-family:ui-monospace,monospace}
+  #verdict{margin-top:10px;text-align:center;font-size:.78rem;font-weight:600;padding:8px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d}
+  #verdict.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+</style>
+</head>
+<body>
+<h2>🪟 Sliding Window: Why <code>while</code> beats <code>if</code> when shrinking</h2>
+<div class="controls">
+  <button id="btnIf">Buggy: shrink with if</button>
+  <button id="btnWhile" class="active">Correct: shrink with while</button>
+  <button id="stepBtn">▶ Step R++</button>
+  <button id="resetBtn">↺ Reset</button>
+</div>
+<div class="arr" id="arr"></div>
+<div class="readout">
+  <span>L=<b id="rL">0</b> R=<b id="rR">0</b></span>
+  <span>Window Sum=<b id="rSum">2</b> (Target ≤ 7)</span>
+  <span>Best Len=<b id="rBest">1</b></span>
+</div>
+<div id="verdict">Press Step R++ to watch how the left pointer restores the window invariant.</div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const nums = [2, 1, 5, 1, 3, 2, 4];
+  const limit = 7;
+  let useWhile = true, l = 0, r = 0, sum = nums[0], best = 1;
+  const arrEl = document.getElementById("arr");
+  const verdictEl = document.getElementById("verdict");
+  const btnIf = document.getElementById("btnIf");
+  const btnWhile = document.getElementById("btnWhile");
+
+  function render() {
+    arrEl.innerHTML = nums.map((v, i) => {
+      const inWin = i >= l && i <= r;
+      const cls = inWin ? (sum > limit ? "cell bad" : "cell in-win") : "cell";
+      const tag = (i === l && i === r) ? "L,R" : i === l ? "L" : i === r ? "R" : "";
+      return `<div class="${cls}"><span class="val">${v}</span><span class="idx">[${i}]</span><span class="ptr">${tag}</span></div>`;
+    }).join("");
+    document.getElementById("rL").textContent = l;
+    document.getElementById("rR").textContent = r;
+    document.getElementById("rSum").textContent = sum;
+    document.getElementById("rBest").textContent = best;
+    if (sum > limit) {
+      verdictEl.className = "err";
+      verdictEl.textContent = `❌ Invariant violated! Sum=${sum} > ${limit} because 'if' only shrunk once.`;
+    } else {
+      verdictEl.className = "";
+      verdictEl.textContent = `✅ Valid window [${l}..${r}] with sum=${sum} ≤ ${limit}. Max length so far = ${best}.`;
+    }
+  }
+
+  function reset() { l = 0; r = 0; sum = nums[0]; best = 1; render(); }
+
+  document.getElementById("stepBtn").addEventListener("click", () => {
+    if (r >= nums.length - 1) return;
+    r++; sum += nums[r];
+    if (useWhile) { while (sum > limit && l <= r) { sum -= nums[l]; l++; } }
+    else { if (sum > limit && l <= r) { sum -= nums[l]; l++; } }
+    if (sum <= limit) best = Math.max(best, r - l + 1);
+    render();
+  });
+  document.getElementById("resetBtn").addEventListener("click", reset);
+  btnIf.addEventListener("click", () => { useWhile = false; btnIf.classList.add("active"); btnWhile.classList.remove("active"); reset(); });
+  btnWhile.addEventListener("click", () => { useWhile = true; btnWhile.classList.add("active"); btnIf.classList.remove("active"); reset(); });
+  render();
+});
+</script>
+</body>
+</html>"""
+
+_DSA_BINSEARCH_HTML: str = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Binary Search Boundary Debugger</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:14px}
+  h2{font-size:.98rem;text-align:center;margin-bottom:10px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px;margin-bottom:12px}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  #stepBtn{background:#16a34a;border-color:#15803d;color:#fff}
+  .arr{display:flex;gap:5px;justify-content:center;margin:18px 0;flex-wrap:wrap}
+  .cell{width:46px;height:54px;border-radius:8px;border:1.5px solid #e5e5e5;background:#fafafa;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:ui-monospace,monospace}
+  .cell.active-range{border-color:#86efac;background:#f0fdf4}
+  .cell.mid{border-color:#16a34a;background:#dcfce7}
+  .cell.dim{opacity:.38}
+  .cell .val{font-size:.95rem;font-weight:700}
+  .cell .idx{font-size:.62rem;color:#737373}
+  .readout{display:flex;justify-content:space-around;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px;font-size:.76rem;font-family:ui-monospace,monospace}
+  #verdict{margin-top:10px;text-align:center;font-size:.78rem;font-weight:600;padding:8px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d}
+  #verdict.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+</style>
+</head>
+<body>
+<h2>🎯 Binary Search: <code>lo &lt;= hi</code> vs Off-by-One Boundary</h2>
+<div class="controls">
+  <button id="btnBug">Buggy: lo &lt; hi (misses edge)</button>
+  <button id="btnFix" class="active">Correct: lo &lt;= hi</button>
+  <button id="stepBtn">▶ Step Mid</button>
+  <button id="resetBtn">↺ Reset</button>
+</div>
+<div class="arr" id="arr"></div>
+<div class="readout">
+  <span>Target=<b>23</b></span>
+  <span>lo=<b id="rLo">0</b> mid=<b id="rMid">3</b> hi=<b id="rHi">7</b></span>
+  <span>Steps=<b id="rSteps">0</b></span>
+</div>
+<div id="verdict">Press Step Mid to search for target 23 at the rightmost boundary.</div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const nums = [2, 5, 8, 12, 16, 19, 21, 23];
+  const target = 23;
+  let inclusive = true, lo = 0, hi = nums.length - 1, steps = 0, done = false;
+  const arrEl = document.getElementById("arr");
+  const verdictEl = document.getElementById("verdict");
+  const btnBug = document.getElementById("btnBug");
+  const btnFix = document.getElementById("btnFix");
+
+  function render(statusMsg, isErr) {
+    const mid = Math.floor((lo + hi) / 2);
+    arrEl.innerHTML = nums.map((v, i) => {
+      const inRange = i >= lo && i <= hi;
+      const cls = !inRange ? "cell dim" : i === mid ? "cell mid" : "cell active-range";
+      const lbl = [i===lo?"L":"", i===mid?"M":"", i===hi?"H":""].filter(Boolean).join(",");
+      return `<div class="${cls}"><span class="val">${v}</span><span class="idx">[${i}] ${lbl}</span></div>`;
+    }).join("");
+    document.getElementById("rLo").textContent = lo;
+    document.getElementById("rMid").textContent = mid;
+    document.getElementById("rHi").textContent = hi;
+    document.getElementById("rSteps").textContent = steps;
+    verdictEl.className = isErr ? "err" : "";
+    if (statusMsg) verdictEl.textContent = statusMsg;
+  }
+
+  function reset() { lo = 0; hi = nums.length - 1; steps = 0; done = false; render("Target = 23 (index 7). Click Step Mid to compare loop conditions.", false); }
+
+  document.getElementById("stepBtn").addEventListener("click", () => {
+    if (done) return;
+    const cond = inclusive ? lo <= hi : lo < hi;
+    if (!cond) {
+      done = true;
+      render(`❌ Loop exited early with lo=${lo}, hi=${hi} — missed target 23 at index 7!`, true);
+      return;
+    }
+    steps++;
+    const mid = Math.floor((lo + hi) / 2);
+    if (nums[mid] === target) {
+      done = true;
+      render(`✅ Found target ${target} at index ${mid} in ${steps} steps!`, false);
+    } else if (nums[mid] < target) {
+      lo = mid + 1;
+      render(`nums[${mid}]=${nums[mid]} < ${target} → move lo = mid + 1 = ${lo}`, false);
+    } else {
+      hi = mid - 1;
+      render(`nums[${mid}]=${nums[mid]} > ${target} → move hi = mid - 1 = ${hi}`, false);
+    }
+  });
+  document.getElementById("resetBtn").addEventListener("click", reset);
+  btnBug.addEventListener("click", () => { inclusive = false; btnBug.classList.add("active"); btnFix.classList.remove("active"); reset(); });
+  btnFix.addEventListener("click", () => { inclusive = true; btnFix.classList.add("active"); btnBug.classList.remove("active"); reset(); });
+  reset();
+});
+</script>
+</body>
+</html>"""
+
+_DSA_DP_HTML: str = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dynamic Programming vs Greedy Counter-Example</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#ffffff;color:#171717;font-family:system-ui,sans-serif;padding:14px}
+  h2{font-size:.96rem;text-align:center;margin-bottom:10px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;background:#fafafa;border:1px solid #e5e5e5;border-radius:8px;padding:8px;margin-bottom:12px}
+  button{background:#f5f5f5;border:1px solid #d4d4d4;color:#171717;padding:5px 10px;border-radius:6px;cursor:pointer;font-size:.75rem;font-weight:600}
+  button.active{background:#dcfce7;border-color:#86efac;color:#15803d}
+  label{font-size:.76rem;color:#525252}
+  input[type=range]{width:120px;accent-color:#16a34a}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px;margin:12px 0}
+  .dp-cell{border:1px solid #e5e5e5;border-radius:7px;padding:6px 4px;text-align:center;background:#fafafa;font-family:ui-monospace,monospace}
+  .dp-cell.target{border-color:#16a34a;background:#f0fdf4}
+  .dp-cell .k{font-size:.65rem;color:#737373}
+  .dp-cell .v{font-size:.9rem;font-weight:700;color:#15803d}
+  #verdict{margin-top:10px;text-align:center;font-size:.78rem;font-weight:600;padding:9px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d}
+  #verdict.err{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+</style>
+</head>
+<body>
+<h2>📊 DP vs. Greedy Counter-Example (Coins: [1, 3, 4])</h2>
+<div class="controls">
+  <label>Amount: <b id="amtVal">6</b> <input type="range" id="amtSlider" min="1" max="12" value="6"></label>
+  <button id="btnGreedy">Greedy (Largest First)</button>
+  <button id="btnDp" class="active">Optimal DP Table</button>
+</div>
+<div class="grid" id="dpGrid"></div>
+<div id="verdict"></div>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const coins = [1, 3, 4];
+  let amount = 6, mode = "dp";
+  const grid = document.getElementById("dpGrid");
+  const verdict = document.getElementById("verdict");
+  const btnGreedy = document.getElementById("btnGreedy");
+  const btnDp = document.getElementById("btnDp");
+
+  function solveGreedy(a) {
+    let rem = a, chosen = [];
+    for (const c of [4, 3, 1]) { while (rem >= c) { rem -= c; chosen.push(c); } }
+    return chosen;
+  }
+
+  function solveDp(a) {
+    const dp = Array(a + 1).fill(Infinity);
+    dp[0] = 0;
+    for (let i = 1; i <= a; i++) {
+      for (const c of coins) if (i >= c) dp[i] = Math.min(dp[i], dp[i - c] + 1);
+    }
+    return dp;
+  }
+
+  function render() {
+    document.getElementById("amtVal").textContent = amount;
+    const dp = solveDp(amount);
+    const greedy = solveGreedy(amount);
+    grid.innerHTML = dp.map((v, i) =>
+      `<div class="${i===amount?'dp-cell target':'dp-cell'}"><div class="k">dp[${i}]</div><div class="v">${v}</div></div>`
+    ).join("");
+    if (mode === "greedy") {
+      const worse = greedy.length > dp[amount];
+      verdict.className = worse ? "err" : "";
+      verdict.textContent = worse
+        ? `❌ Greedy picks [${greedy.join(" + ")}] = ${greedy.length} coins, missing optimal DP answer of ${dp[amount]} coins!`
+        : `Greedy picks [${greedy.join(" + ")}] (${greedy.length} coins). Try Amount = 6 to expose where Greedy fails!`;
+    } else {
+      verdict.className = "";
+      verdict.textContent = `✅ DP checks all transitions dp[i - c] + 1 → optimal answer for ${amount} is ${dp[amount]} coins (vs Greedy: ${greedy.length}).`;
+    }
+  }
+
+  document.getElementById("amtSlider").addEventListener("input", e => { amount = +e.target.value; render(); });
+  btnGreedy.addEventListener("click", () => { mode = "greedy"; btnGreedy.classList.add("active"); btnDp.classList.remove("active"); render(); });
+  btnDp.addEventListener("click", () => { mode = "dp"; btnDp.classList.add("active"); btnGreedy.classList.remove("active"); render(); });
+  render();
+});
+</script>
+</body>
+</html>"""
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -679,13 +997,26 @@ _FALLBACK_MAP: dict[str, str] = {
     "physics-freefall": _FREEFALL_HTML,
     "physics-incline": _INCLINE_HTML,
     "cs-c-pointer-swap": _POINTER_SWAP_HTML,
+    "arrays-and-hashing": _DSA_WINDOW_HTML,
+    "two-pointers": _DSA_WINDOW_HTML,
+    "sliding-window": _DSA_WINDOW_HTML,
+    "binary-search": _DSA_BINSEARCH_HTML,
+    "dynamic-programming": _DSA_DP_HTML,
+    "greedy": _DSA_DP_HTML,
+    "linked-list": _POINTER_SWAP_HTML,
+    "stack": _DSA_WINDOW_HTML,
+    "intervals": _DSA_WINDOW_HTML,
 }
 
 
-def get_fallback_simulation(problem_id: str) -> str:
+def get_fallback_simulation(problem_id: str, pattern_slug: str | None = None) -> str:
     """
-    Return the pre-verified fallback simulation HTML for `problem_id`.
+    Return the pre-verified fallback simulation HTML for `problem_id` or its DSA pattern.
 
-    Falls back to a generic placeholder if the problem ID is unknown.
+    Lookup order: exact `problem_id` -> `pattern_slug` -> generic interactive sandbox.
     """
-    return _FALLBACK_MAP.get(problem_id, _GENERIC_HTML)
+    if problem_id in _FALLBACK_MAP:
+        return _FALLBACK_MAP[problem_id]
+    if pattern_slug and pattern_slug in _FALLBACK_MAP:
+        return _FALLBACK_MAP[pattern_slug]
+    return _GENERIC_HTML

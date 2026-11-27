@@ -1,4 +1,9 @@
 import type {
+  ProblemDefinition,
+  ProblemFacetsResponse,
+  ProblemListResponse,
+} from "../types/problem";
+import type {
   ApiErrorEnvelope,
   HealthResponse,
   SessionTokenRequest,
@@ -92,5 +97,41 @@ export function generateSimulation(
   return requestJson<SimulationGenerateResponse>("/api/simulation/generate", {
     method: "POST",
     body: JSON.stringify(body),
+  });
+}
+
+export interface ProblemQueryParams {
+  domain?: string;
+  pattern?: string;
+  difficulty?: string;
+  sheet?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function fetchProblems(params: ProblemQueryParams = {}): Promise<ProblemListResponse> {
+  const qs = new URLSearchParams();
+  if (params.domain) qs.set("domain", params.domain);
+  if (params.pattern) qs.set("pattern", params.pattern);
+  if (params.difficulty) qs.set("difficulty", params.difficulty);
+  if (params.sheet) qs.set("sheet", params.sheet);
+  if (params.q) qs.set("q", params.q);
+  if (params.limit !== undefined) qs.set("limit", String(params.limit));
+  if (params.offset !== undefined) qs.set("offset", String(params.offset));
+  const query = qs.toString();
+  return requestJson<ProblemListResponse>(`/api/problems${query ? `?${query}` : ""}`, {
+    method: "GET",
+  });
+}
+
+export function fetchProblemFacets(domain?: string): Promise<ProblemFacetsResponse> {
+  const qs = domain ? `?domain=${encodeURIComponent(domain)}` : "";
+  return requestJson<ProblemFacetsResponse>(`/api/problems/facets${qs}`, { method: "GET" });
+}
+
+export function fetchProblemDetail(problemId: string): Promise<ProblemDefinition> {
+  return requestJson<ProblemDefinition>(`/api/problems/${encodeURIComponent(problemId)}`, {
+    method: "GET",
   });
 }

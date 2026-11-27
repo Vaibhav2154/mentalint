@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import get_settings
-from app.routes import health, session, simulation, telemetry
+from app.routes import health, problems, session, simulation, telemetry
 from app.schemas import ErrorDetail, ErrorResponse
 from app.services.telemetry_store import create_telemetry_store
 
@@ -97,6 +97,7 @@ async def validation_exception_handler(
 # ---------------------------------------------------------------------------
 
 app.include_router(health.router, prefix="/api")
+app.include_router(problems.router, prefix="/api")
 app.include_router(session.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")
