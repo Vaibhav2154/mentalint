@@ -44,7 +44,7 @@ const MAX_SNAPSHOT_DIM = 768;
 const SNAPSHOT_QUALITY = 0.7;
 
 const LIGHT_SWATCHES = ["#16a34a", "#171717", "#d97706", "#dc2626"];
-const DARK_SWATCHES = ["#22c55e", "#f1f5f9", "#f59e0b", "#ef4444"];
+const DARK_SWATCHES = ["#22c55e", "#f5f5f5", "#f59e0b", "#ef4444"];
 
 function distToSegment(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
@@ -98,13 +98,13 @@ function drawProblemBackdrop(
   theme: ThemeMode
 ) {
   const isDark = theme === "dark";
-  const bg = isDark ? "#0b1222" : "#ffffff";
-  const dot = isDark ? "rgba(148,163,184,0.16)" : "#d4d4d4";
-  const chamberFill = isDark ? "rgba(15,23,42,0.5)" : "rgba(245,245,245,0.65)";
-  const strokeMuted = isDark ? "rgba(148,163,184,0.3)" : "#a3a3a3";
-  const textMain = isDark ? "#f1f5f9" : "#171717";
-  const textSub = isDark ? "#94a3b8" : "#525252";
-  const greenFill = isDark ? "rgba(34,197,94,0.16)" : "#f0fdf4";
+  const bg = isDark ? "#141414" : "#ffffff";
+  const dot = isDark ? "rgba(255,255,255,0.12)" : "#d4d4d4";
+  const chamberFill = isDark ? "rgba(28,28,28,0.85)" : "rgba(245,245,245,0.65)";
+  const strokeMuted = isDark ? "#404040" : "#a3a3a3";
+  const textMain = isDark ? "#f5f5f5" : "#171717";
+  const textSub = isDark ? "#a3a3a3" : "#525252";
+  const greenFill = isDark ? "rgba(34,197,94,0.14)" : "#f0fdf4";
   const greenStroke = isDark ? "#22c55e" : "#16a34a";
   const greenInk = isDark ? "#bbf7d0" : "#14532d";
 
@@ -147,7 +147,7 @@ function drawProblemBackdrop(
 
     // Release height guide
     const releaseY = topY + Math.min(105, boxH * 0.3);
-    ctx.strokeStyle = isDark ? "rgba(148,163,184,0.16)" : "#d4d4d4";
+    ctx.strokeStyle = isDark ? "rgba(163,163,163,0.18)" : "#d4d4d4";
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -182,7 +182,7 @@ function drawProblemBackdrop(
     const xB = padX + boxW * 0.7;
     ctx.beginPath();
     ctx.arc(xB, releaseY, 36, 0, Math.PI * 2);
-    ctx.fillStyle = isDark ? "rgba(241,245,249,0.08)" : "#f5f5f5";
+    ctx.fillStyle = isDark ? "rgba(245,245,245,0.08)" : "#f5f5f5";
     ctx.fill();
     ctx.lineWidth = 2.4;
     ctx.strokeStyle = textMain;
@@ -261,7 +261,7 @@ function drawProblemBackdrop(
     ctx.fillText("FRICTIONLESS INCLINE · DRAW ALL REAL FORCES ON BLOCK m", width / 2, 84);
   } else {
     // Freeform subtle axes
-    ctx.strokeStyle = isDark ? "rgba(148,163,184,0.22)" : "#d4d4d4";
+    ctx.strokeStyle = isDark ? "rgba(163,163,163,0.24)" : "#d4d4d4";
     ctx.lineWidth = 1.2;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();

@@ -52,7 +52,7 @@ const EDITOR_BASE_THEME = EditorView.theme({
     paddingBottom: "12px",
   },
   ".cm-gutters": {
-    borderRight: "1px solid rgba(148, 163, 184, 0.14)",
+    borderRight: "1px solid rgba(163, 163, 163, 0.16)",
     paddingRight: "4px",
   },
   ".cm-activeLineGutter": {
@@ -70,12 +70,13 @@ const EDITOR_BASE_THEME = EditorView.theme({
 const EDITOR_DARK_OVERRIDES = EditorView.theme(
   {
     "&": {
-      backgroundColor: "#111827",
-      color: "#e5e7eb",
+      backgroundColor: "#171717",
+      color: "#f5f5f5",
     },
     ".cm-gutters": {
-      backgroundColor: "#0f172a",
-      color: "#64748b",
+      backgroundColor: "#141414",
+      color: "#737373",
+      borderRight: "1px solid #262626",
     },
     ".cm-activeLine": {
       backgroundColor: "rgba(34, 197, 94, 0.08)",
@@ -162,12 +163,12 @@ function renderCodeToJpegB64(
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  ctx.fillStyle = editorDark ? "#111827" : "#fafafa";
+  ctx.fillStyle = editorDark ? "#171717" : "#fafafa";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  ctx.fillStyle = editorDark ? "#0f172a" : "#f0f0f0";
+  ctx.fillStyle = editorDark ? "#1c1c1c" : "#f0f0f0";
   ctx.fillRect(0, 0, canvas.width, 36);
-  ctx.strokeStyle = editorDark ? "#1e293b" : "#e5e5e5";
+  ctx.strokeStyle = editorDark ? "#262626" : "#e5e5e5";
   ctx.beginPath();
   ctx.moveTo(0, 36);
   ctx.lineTo(canvas.width, 36);
@@ -181,10 +182,10 @@ function renderCodeToJpegB64(
   ctx.font = "13.5px ui-monospace, SFMono-Regular, Menlo, monospace";
   lines.forEach((line, idx) => {
     const y = 64 + idx * 21;
-    ctx.fillStyle = editorDark ? "#64748b" : "#a3a3a3";
+    ctx.fillStyle = editorDark ? "#737373" : "#a3a3a3";
     ctx.textAlign = "right";
     ctx.fillText(String(idx + 1), 36, y);
-    ctx.fillStyle = editorDark ? "#e5e7eb" : "#171717";
+    ctx.fillStyle = editorDark ? "#f5f5f5" : "#171717";
     ctx.textAlign = "left";
     ctx.fillText(line.slice(0, 74), 48, y);
   });
@@ -232,11 +233,9 @@ export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspacePr
             return cpp();
         }
       })();
-      return [
-        langExt,
-        EDITOR_BASE_THEME,
-        isEditorDark ? EDITOR_DARK_OVERRIDES : EDITOR_LIGHT_OVERRIDES,
-      ];
+      return isEditorDark
+        ? [langExt, oneDark, EDITOR_BASE_THEME, EDITOR_DARK_OVERRIDES]
+        : [langExt, EDITOR_BASE_THEME, EDITOR_LIGHT_OVERRIDES];
     }, [isEditorDark, language]);
 
     const captureSnapshotB64 = useCallback(() => {
@@ -417,7 +416,7 @@ export const CodeWorkspace = forwardRef<WorkspaceSnapshotHandle, CodeWorkspacePr
           <CodeMirror
             value={code}
             height="100%"
-            theme={isEditorDark ? oneDark : "light"}
+            theme={isEditorDark ? "none" : "light"}
             extensions={extensions}
             onChange={handleCodeChange}
             onUpdate={handleViewUpdate}
