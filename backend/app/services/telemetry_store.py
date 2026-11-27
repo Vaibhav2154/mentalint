@@ -178,21 +178,26 @@ class FirestoreTelemetryStore(TelemetryStore):
     # --- Session lifecycle --------------------------------------------------
 
     async def create_session(self, session_id: str, problem_id: str) -> None:
+        from google.api_core.exceptions import AlreadyExists
+
         ref = self._session_ref(session_id)
-        # Use set with merge so repeated calls are idempotent
-        ref.set(
-            {
-                "session_id": session_id,
-                "problem_id": problem_id,
-                "created_at_ms": _now_ms(),
-                "last_active_at_ms": _now_ms(),
-                "simulation_count": 0,
-            },
-            merge=True,
-        )
+        now = _now_ms()
+        try:
+            ref.create(
+                {
+                    "session_id": session_id,
+                    "problem_id": problem_id,
+                    "created_at_ms": now,
+                    "last_active_at_ms": now,
+                    "simulation_count": 0,
+                }
+            )
+        except AlreadyExists:
+            # Preserve existing problem_id, created_at_ms, and simulation_count
+            ref.set({"last_active_at_ms": now}, merge=True)
 
     async def touch_session(self, session_id: str) -> None:
-        self._session_ref(session_id).update({"last_active_at_ms": _now_ms()})
+        self._session_ref(session_id).set({"last_active_at_ms": _now_ms()}, merge=True)
 
     # --- Event ingestion ----------------------------------------------------
 
@@ -244,7 +249,13 @@ class FirestoreTelemetryStore(TelemetryStore):
     async def increment_simulation_count(self, session_id: str) -> None:
         from google.cloud.firestore_v1 import Increment
 
-        self._session_ref(session_id).update({"simulation_count": Increment(1)})
+        self._session_ref(session_id).set(
+            {
+                "simulation_count": Increment(1),
+                "last_active_at_ms": _now_ms(),
+            },
+            merge=True,
+        )
 
 
 # ---------------------------------------------------------------------------

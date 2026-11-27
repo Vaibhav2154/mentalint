@@ -129,3 +129,42 @@ def test_increment_simulation_count(store: InMemoryTelemetryStore) -> None:
 
     asyncio.run(_run())
     assert store._sessions["s1"]["simulation_count"] == 2
+
+
+def test_firestore_store_create_session_preserves_existing_doc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify FirestoreTelemetryStore.create_session is idempotent and never clobbers fields."""
+    from unittest.mock import MagicMock
+
+    from google.api_core.exceptions import AlreadyExists
+
+    from app.services.telemetry_store import FirestoreTelemetryStore
+
+    fake_doc_ref = MagicMock()
+    fake_doc_ref.create.side_effect = [None, AlreadyExists("already exists")]
+
+    fake_sessions_col = MagicMock()
+    fake_sessions_col.document.return_value = fake_doc_ref
+
+    fake_db = MagicMock()
+    fake_db.collection.return_value = fake_sessions_col
+
+    fs_store = object.__new__(FirestoreTelemetryStore)
+    fs_store._db = fake_db
+    fs_store._sessions = fake_sessions_col
+
+    asyncio.run(fs_store.create_session("sess_fs_1", "physics-freefall"))
+    asyncio.run(fs_store.create_session("sess_fs_1", "freeform"))
+
+    assert fake_doc_ref.create.call_count == 2
+    # Second call hit AlreadyExists and only merged last_active_at_ms (not problem_id/simulation_count)
+    fake_doc_ref.set.assert_called_once()
+    merged_payload = fake_doc_ref.set.call_args.args[0]
+    assert set(merged_payload.keys()) == {"last_active_at_ms"}
+    assert fake_doc_ref.set.call_args.kwargs == {"merge": True}
+
+    asyncio.run(fs_store.increment_simulation_count("sess_fs_1"))
+    assert fake_doc_ref.set.call_count == 2
+    inc_payload = fake_doc_ref.set.call_args.args[0]
+    assert "simulation_count" in inc_payload
+    assert "last_active_at_ms" in inc_payload
+    assert fake_doc_ref.set.call_args.kwargs == {"merge": True}
